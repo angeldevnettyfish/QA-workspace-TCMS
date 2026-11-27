@@ -35,6 +35,10 @@ RESOURCE_REPORT_TIMEZONE = ZoneInfo('Asia/Kolkata')
 logger = logging.getLogger(__name__)
 
 
+class Markup(str):
+    """Already-escaped HTML that must not be escaped again."""
+
+
 def resource_mail_configured():
     return all(os.getenv(key, '').strip() for key in (
         'RESOURCE_SMTP_HOST', 'RESOURCE_SMTP_USERNAME', 'RESOURCE_SMTP_PASSWORD',
@@ -126,9 +130,11 @@ def resource_digest_message(session, recipient, local_day):
         totals['estimated'] += item.estimated_hours or 0
         totals['actual'] += item.actual_hours or 0
     esc = lambda value: html.escape(str(value if value is not None else '—'))
+    public_url = os.getenv('QA_PUBLIC_URL', '').strip().rstrip('/')
+    link = (lambda item: f'<a href="{html.escape(public_url)}/?task={item.id}">{esc(item.item_id)}</a>') if public_url else (lambda item: esc(item.item_id))
     task_rows = ''.join(
-        '<tr>' + ''.join(f'<td>{esc(value)}</td>' for value in (
-            sprint, item.item_id, item.task, item.tester or 'Unassigned', item.activity,
+        '<tr>' + ''.join(f'<td>{value if isinstance(value, Markup) else esc(value)}</td>' for value in (
+            sprint, Markup(link(item)), item.task, item.tester or 'Unassigned', item.activity,
             item.priority, item.estimated_hours, item.actual_hours, item.completion_percent,
             item.status, item.start_date, item.end_date, item.impediment, item.release,
             item.unplanned_hours, item.test_cases, item.defects, item.comment,
@@ -352,6 +358,8 @@ class ItemIn(BaseModel):
     test_cases: int | None = Field(default=None, ge=0)
     defects: int | None = Field(default=None, ge=0)
     comment: str = Field(default='', max_length=20000)
+    # Code of the roadmap feature this task belongs to, e.g. RM-003.
+    roadmap_id: str = Field(default='', max_length=40)
 
     @model_validator(mode='after')
     def check_dates(self):
@@ -468,6 +476,24 @@ def create_resource_router(db, user, elevated, obj, data, audit):
             row.data = payload
         s.commit()
         return {'ok': True}
+
+    @router.get('/public-url')
+    def public_url(u=Depends(manager)):
+        return {'url': os.getenv('QA_PUBLIC_URL', '').strip().rstrip('/')}
+
+    @router.get('/items/{item_id}')
+    def get_item(item_id:int, s:Session=Depends(db), u=Depends(manager)):
+        return data(obj(s,ResourceItem,item_id))
+
+    @router.get('/roadmap/{code}/tasks')
+    def roadmap_tasks(code:str, s:Session=Depends(db), u=Depends(manager)):
+        rows = s.execute(
+            select(ResourceItem, ResourceSprint.name)
+            .join(ResourceSprint, ResourceSprint.id == ResourceItem.sprint_id)
+            .where(ResourceItem.roadmap_id == code, ResourceItem.archived.is_(False))
+            .order_by(ResourceSprint.id.desc(), ResourceItem.id)
+        ).all()
+        return [{**data(item), 'sprint_name': sprint} for item, sprint in rows]
 
     @router.get('/roadmap')
     def get_roadmap(s:Session=Depends(db), u=Depends(manager)):

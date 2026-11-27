@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {Field, Panel, SelectField, Table} from '../components/ui';
+import TestSuites from './TestSuites';
 
 type Row = Record<string, any>;
 type Props = {
@@ -9,9 +10,13 @@ type Props = {
   onChanged: () => Promise<void>;
 };
 const priorities = ['Low','Medium','High','Critical'];
+const sources = ['Manual','Playwright','Excel import','API','Azure DevOps','Other'];
+/** Where a case came from: what was recorded, else Manual for hand-made cases. */
+const sourceOf=(c:Row)=>c.import_metadata?.test_source||(c.import_metadata?.source==='automation'?'Automation':c.import_metadata?.source_id?'Excel import':'Manual');
 
 export default function TestCases({projectId, canWrite, api, onChanged}: Props) {
   const fileInput=useRef<HTMLInputElement>(null);
+  const [view,setView]=useState<'suites'|'sheet'>('suites');
   const [cases,setCases]=useState<Row[]>([]);
   const [folders,setFolders]=useState<Row[]>([]);
   const [form,setForm]=useState<Row>({});
@@ -72,6 +77,7 @@ export default function TestCases({projectId, canWrite, api, onChanged}: Props) 
     setForm({
       ...value,
       feature:metadata.feature??'',
+      testSource:metadata.test_source??sourceOf(value),
       testType:metadata.test_type??'',
       actualResult:metadata.actual_result??'',
       sheetStatus:metadata.sheet_status??'',
@@ -99,6 +105,7 @@ export default function TestCases({projectId, canWrite, api, onChanged}: Props) 
     {!projectId&&<Panel title="No project selected">Select a project to import test cases. Ask an administrator to grant you project access if the list is empty.</Panel>}
     {error&&<div className="error" role="alert">{error}</div>}
     {details&&<Panel title={`${details.import_metadata?.source_id||`TC-${details.id}`}: ${details.title}`}>
+      <p><strong>Test source:</strong> {sourceOf(details)}</p>
       {details.import_metadata?.feature&&<p><strong>Feature:</strong> {details.import_metadata.feature}</p>}
       {details.import_metadata?.test_type&&<p><strong>Test type:</strong> {details.import_metadata.test_type}</p>}
       {details.import_metadata?.test_steps&&<><strong>Imported test steps:</strong><pre>{details.import_metadata.test_steps}</pre></>}
@@ -111,11 +118,13 @@ export default function TestCases({projectId, canWrite, api, onChanged}: Props) 
       </Table>
       <button className="secondary" onClick={()=>setDetails(null)}>Close details</button>
     </Panel>}
-      {projectId>0&&<><Panel title="Test repository" className="test-repository"><label><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/> Include archived cases</label><div className="grid"><Field name="caseSearch" label="Search title" value={form.caseSearch??''} onChange={v=>setForm(f=>({...f,caseSearch:v}))}/><SelectField label="Priority filter" value={form.priorityFilter??''} onChange={v=>setForm(f=>({...f,priorityFilter:v}))} items={priorities.map(x=>({value:x,label:x}))}/><SelectField label="Folder" value={form.folderFilter??''} onChange={v=>setForm(f=>({...f,folderFilter:v}))} items={[{value:'',label:'All folders'},...folders.map(f=>({value:f.id,label:f.name}))]}/><button onClick={()=>void loadCases(`/cases?project_id=${projectId}&q=${encodeURIComponent(form.caseSearch??'')}${form.priorityFilter?`&priority=${form.priorityFilter}`:''}${form.folderFilter?`&folder_id=${form.folderFilter}`:''}${showArchived?'&include_archived=true':''}`).then(setCases).catch(e=>setError(String(e)))}>Search</button></div><p>{cases.length} test cases shown. Scroll inside the table to view all rows and columns.</p><div className="case-sheet"><Table headers={['Select','Case ID','Feature','Test Scenario','Preconditions','Test Steps','Expected Result','Priority','Test Type','Actual Result','Sheet Status','Case Status','Version','Actions']}>{cases.map(c=><tr key={c.id}><td><input type="checkbox" checked={selectedCases.includes(c.id)} onChange={e=>setSelectedCases(prev=>e.target.checked?[...prev,c.id]:prev.filter(id=>id!==c.id))}/></td><td>{c.import_metadata?.source_id||`TC-${c.id}`}{importResult?.case_ids?.includes(c.id)&&<small> (Imported)</small>}</td><td>{c.import_metadata?.feature||'-'}</td><td><button className="secondary" onClick={()=>void run(async()=>setDetails(await api(`/cases/${c.id}`)),false)}>{c.title}</button></td>
+      {projectId>0&&<div className="suites-switch" role="tablist" aria-label="Test case view"><button type="button" role="tab" aria-selected={view==='suites'} className={view==='suites'?'on':'secondary'} onClick={()=>setView('suites')}>Suites</button><button type="button" role="tab" aria-selected={view==='sheet'} className={view==='sheet'?'on':'secondary'} onClick={()=>setView('sheet')}>Sheet</button></div>}
+      {projectId>0&&view==='suites'&&<TestSuites projectId={projectId} canWrite={canWrite} api={api} onChanged={async()=>{await onChanged();await refresh();}}/>}
+      {projectId>0&&view==='sheet'&&<><Panel title="Test repository" className="test-repository"><label><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/> Include archived cases</label><div className="grid"><Field name="caseSearch" label="Search title" value={form.caseSearch??''} onChange={v=>setForm(f=>({...f,caseSearch:v}))}/><SelectField label="Priority filter" value={form.priorityFilter??''} onChange={v=>setForm(f=>({...f,priorityFilter:v}))} items={priorities.map(x=>({value:x,label:x}))}/><SelectField label="Folder" value={form.folderFilter??''} onChange={v=>setForm(f=>({...f,folderFilter:v}))} items={[{value:'',label:'All folders'},...folders.map(f=>({value:f.id,label:f.name}))]}/><button onClick={()=>void loadCases(`/cases?project_id=${projectId}&q=${encodeURIComponent(form.caseSearch??'')}${form.priorityFilter?`&priority=${form.priorityFilter}`:''}${form.folderFilter?`&folder_id=${form.folderFilter}`:''}${showArchived?'&include_archived=true':''}`).then(setCases).catch(e=>setError(String(e)))}>Search</button></div><p>{cases.length} test cases shown. Scroll inside the table to view all rows and columns.</p><div className="case-sheet"><Table headers={['Select','Case ID','Feature','Test Scenario','Preconditions','Test Steps','Expected Result','Priority','Test Source','Test Type','Actual Result','Sheet Status','Case Status','Version','Actions']}>{cases.map(c=><tr key={c.id}><td><input type="checkbox" checked={selectedCases.includes(c.id)} onChange={e=>setSelectedCases(prev=>e.target.checked?[...prev,c.id]:prev.filter(id=>id!==c.id))}/></td><td>{c.import_metadata?.source_id||`TC-${c.id}`}{importResult?.case_ids?.includes(c.id)&&<small> (Imported)</small>}</td><td>{c.import_metadata?.feature||'-'}</td><td><button className="secondary" onClick={()=>void run(async()=>setDetails(await api(`/cases/${c.id}`)),false)}>{c.title}</button></td>
           <td className="case-content">{c.preconditions||'-'}</td>
           <td className="case-content">{(c.steps??[]).map((step:Row,index:number)=>`${index+1}. ${step.action??''}`).join('\n')||c.import_metadata?.test_steps||'-'}</td>
           <td className="case-content">{(c.steps??[]).map((step:Row)=>step.expected??'').filter(Boolean).join('\n')||c.import_metadata?.expected_result||'-'}</td>
-          <td>{c.priority}</td><td>{c.import_metadata?.test_type||c.kind}</td><td>{c.import_metadata?.actual_result||'-'}</td><td>{c.import_metadata?.sheet_status||'-'}</td><td>{c.status}{c.archived?' · Archived':''}</td><td>v{c.version}</td><td>{c.archived?<button disabled={!canWrite} onClick={()=>void run(()=>api(`/cases/${c.id}/restore`,{method:'POST'}))}>Restore</button>:<button disabled={!canWrite} onClick={()=>void editCase(c.id).catch(e=>setError(String(e)))}>Edit</button>} <button className="secondary" onClick={()=>void api(`/cases/${c.id}/versions`).then(v=>setForm(f=>({...f,versionHistory:v}))).catch(e=>setError(String(e)))}>History</button></td></tr>)}</Table></div><div className="buttons"><button disabled={!canWrite||busy} className="danger" onClick={()=>void run(()=>post('/cases/bulk-archive',{project_id:projectId,case_ids:selectedCases}))}>Archive selected</button><button className="secondary" onClick={()=>void download(`/cases/export/xlsx?project_id=${projectId}`,'test-cases.xlsx')}>Export Excel</button></div>{form.versionHistory&&<pre>{JSON.stringify(form.versionHistory,null,2)}</pre>}</Panel>
+          <td>{c.priority}</td><td>{sourceOf(c)}</td><td>{c.import_metadata?.test_type||c.kind}</td><td>{c.import_metadata?.actual_result||'-'}</td><td>{c.import_metadata?.sheet_status||'-'}</td><td>{c.status}{c.archived?' · Archived':''}</td><td>v{c.version}</td><td>{c.archived?<button disabled={!canWrite} onClick={()=>void run(()=>api(`/cases/${c.id}/restore`,{method:'POST'}))}>Restore</button>:<button disabled={!canWrite} onClick={()=>void editCase(c.id).catch(e=>setError(String(e)))}>Edit</button>} <button className="secondary" onClick={()=>void api(`/cases/${c.id}/versions`).then(v=>setForm(f=>({...f,versionHistory:v}))).catch(e=>setError(String(e)))}>History</button></td></tr>)}</Table></div><div className="buttons"><button disabled={!canWrite||busy} className="danger" onClick={()=>void run(()=>post('/cases/bulk-archive',{project_id:projectId,case_ids:selectedCases}))}>Archive selected</button><button className="secondary" onClick={()=>void download(`/cases/export/xlsx?project_id=${projectId}`,'test-cases.xlsx')}>Export Excel</button></div>{form.versionHistory&&<pre>{JSON.stringify(form.versionHistory,null,2)}</pre>}</Panel>
         {canWrite&&<Panel title={caseId?`Edit test case TC-${caseId}`:'Create test case'}>
           {field('title','Test Scenario','text',true)}
           {field('feature','Feature')}
@@ -123,6 +132,7 @@ export default function TestCases({projectId, canWrite, api, onChanged}: Props) 
             {select('priority','Priority',priorities)}
             {select('kind','Case kind',['Manual','Automated','Both'])}
             {select('status','Case status',['Active','Draft','Deprecated'])}
+            <SelectField label="Test source" value={form.testSource??'Manual'} onChange={v=>setForm(f=>({...f,testSource:v}))} items={sources.map(value=>({value,label:value}))}/>
             <SelectField label="Folder" value={form.folder_id??''} onChange={v=>setForm(f=>({...f,folder_id:v?Number(v):null}))} items={folders.map(f=>({value:f.id,label:f.name}))}/>
           </div>
           <label>Preconditions<textarea value={form.preconditions??''} onChange={e=>setForm(f=>({...f,preconditions:e.target.value}))}/></label>
@@ -139,6 +149,7 @@ export default function TestCases({projectId, canWrite, api, onChanged}: Props) 
             const metadata={
               ...(form.import_metadata??{}),
               feature:String(form.feature??'').trim(),
+              test_source:String(form.testSource||'Manual'),
               test_type:String(form.testType??'').trim(),
               actual_result:String(form.actualResult??'').trim(),
               sheet_status:String(form.sheetStatus??'').trim(),

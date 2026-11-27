@@ -14,8 +14,8 @@ import { blankPerson, blankTask, hours, newId, spentHours } from './scrum'
  *   - both changed             → the tracker wins.
  */
 
-const TO_BOARD = { completed: 'Done', closed: 'Done', 'in progress': 'In Progress', blocked: 'Blocked' }
-const TO_TRACKER = { Done: 'Completed', 'In Progress': 'In Progress', Blocked: 'Blocked', 'To Do': 'Not Started' }
+const TO_BOARD = { completed: 'Done', closed: 'Closed', 'in progress': 'In Progress', blocked: 'Blocked' }
+const TO_TRACKER = { Done: 'Completed', Closed: 'Closed', 'In Progress': 'In Progress', Blocked: 'Blocked', 'To Do': 'Not Started' }
 const mapStatus = (status) => TO_BOARD[String(status || '').trim().toLowerCase()] || 'To Do'
 
 const key = (text) => String(text || '').trim().toLowerCase()
@@ -73,7 +73,7 @@ function itemBody(item, fields) {
   body.defects = fields.issues || null
   body.test_cases = fields.testCases || null
   body.release = fields.environment
-  if (fields.status === 'Done') body.completion_percent = 100
+  if (fields.status === 'Done' || fields.status === 'Closed') body.completion_percent = 100
   return body
 }
 
@@ -82,6 +82,7 @@ export function reconcileTracker(people, sprints, trackerSprints, itemsBySprint)
   let nextSprints = sprints
   let changed = false
   const pushes = []
+  const creates = []
 
   const itemsById = new Map()
   for (const sprint of trackerSprints)
@@ -150,6 +151,33 @@ export function reconcileTracker(people, sprints, trackerSprints, itemsBySprint)
     }
   }
 
+  // ---- board tasks added in a sprint the tracker also has: they need a tracker row,
+  // otherwise Planning (which shows that sprint from the tracker) would never list them.
+  const nextCode = new Map()
+  for (const person of people) {
+    for (const task of person.tasks) {
+      if (task.trackerId || !String(task.title || '').trim() || !task.sprintId) continue
+      const boardSprint = sprints.find((s) => s.id === task.sprintId)
+      const trackerSprint = boardSprint && trackerSprints.find((t) => key(t.name) === key(boardSprint.name))
+      if (!trackerSprint) continue
+      if (!nextCode.has(trackerSprint.id)) {
+        const used = (itemsBySprint[trackerSprint.id] || []).map((i) => /^ITEM-(\d+)$/.exec(i.item_id || '')).filter(Boolean).map((m) => Number(m[1]))
+        nextCode.set(trackerSprint.id, Math.max(0, ...used) + 1)
+      }
+      const n = nextCode.get(trackerSprint.id)
+      nextCode.set(trackerSprint.id, n + 1)
+      const itemId = `ITEM-${String(n).padStart(2, '0')}`
+      const fields = fieldsOfTask(task, person)
+      const body = itemBody({ item_id: itemId, priority: 'Medium', start_date: new Date().toISOString().slice(0, 10) }, fields)
+      body.item_id = itemId
+      body.priority = 'Medium'
+      body.activity = body.activity || ''
+      body.impediment = body.impediment || 'No'
+      body.comment = body.comment || ''
+      creates.push({ sprintId: trackerSprint.id, taskId: task.id, itemId, fields, body })
+    }
+  }
+
   // ---- tracker tasks not on the board yet
   for (const trackerSprint of trackerSprints) {
     const items = (itemsBySprint[trackerSprint.id] || []).filter((item) => !item.archived)
@@ -187,7 +215,7 @@ export function reconcileTracker(people, sprints, trackerSprints, itemsBySprint)
       changed = true
     }
   }
-  return { people: nextPeople, sprints: nextSprints, changed, pushes }
+  return { people: nextPeople, sprints: nextSprints, changed, pushes, creates }
 }
 
 /** Reads the tracker through the QA API; any failure just means nothing to sync. */
@@ -206,6 +234,19 @@ export async function fetchTracker() {
   )
   return { trackerSprints, itemsBySprint }
 }
+
+export async function createItem(sprintId, body) {
+  const res = await fetch(`/api/resources/sprints/${sprintId}/items`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  })
+  if (!res.ok) throw new Error(`Server answered ${res.status}`)
+  return res.json()
+}
+
+export const trackerSignature = sig
 
 export async function pushItem(itemId, body) {
   const res = await fetch(`/api/resources/items/${itemId}`, {

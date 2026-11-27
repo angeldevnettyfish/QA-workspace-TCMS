@@ -1373,6 +1373,10 @@ button:disabled {
 /* tab bar row: tabs on the left, the active tab's summary cards in the corner */
 .resource-tabs-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .resource-tabs-row .resource-tabs { margin-bottom: 0; }
+.resource-summary-picker { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+.resource-summary-picker select { min-width: 180px; }
+.resource-tab-actions { margin-left: auto; }
+.resource-tab-actions:empty { display: none; }
 .resource-tab-stats { margin-left: auto; min-width: 0; }
 
 .resource-workload td.over-estimate { color: #efb778; font-weight: 600; }
@@ -1524,3 +1528,96 @@ button:disabled {
 .rca-top > .roadmap-controls:last-child label { flex: 0 1 170px; min-width: 100px; }
 .rca-top .rca-summary { flex: 1 1 auto; min-width: 0; margin: 0 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 @media (max-width: 1100px) { .rca-top { grid-template-columns: 1fr; } }
+.plan-tools { display: flex; align-items: center; flex-wrap: nowrap; white-space: nowrap; gap: 8px; flex-wrap: wrap; }
+.roadmap-table .roadmap-code { white-space: nowrap; }
+.roadmap-table .roadmap-code code, .resource-tracker code { padding: 2px 7px; border-radius: 6px; font-size: 12px; background: var(--surface-2, rgba(255,255,255,.06)); border: 1px solid var(--border); }
+.roadmap-code-btn { padding: 2px 6px; background: transparent; border: 0; cursor: pointer; }
+.roadmap-code-btn.on code { background: var(--accent, #0f9d7a); color: #fff; }
+.roadmap-children > td { padding: 0 !important; background: rgba(255,255,255,.03); }
+.roadmap-children-box { padding: 12px 16px; }
+.roadmap-children-box table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
+.roadmap-children-box th, .roadmap-children-box td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+
+/* Roadmap controls: smaller type, one row. */
+.roadmap > .roadmap-controls { flex-wrap: nowrap; gap: 8px; padding: 8px 10px; overflow-x: auto; font-size: 11px; }
+.roadmap > .roadmap-controls > * { flex: none; }
+.roadmap > .roadmap-controls label, .roadmap > .roadmap-controls .roadmap-chips { font-size: 10.5px; gap: 3px; }
+.roadmap > .roadmap-controls input, .roadmap > .roadmap-controls select { height: 30px; font-size: 12px; padding-top: 0; padding-bottom: 0; }
+.roadmap > .roadmap-controls input[type="month"] { width: 130px; padding-left: 8px; padding-right: 6px; }
+.roadmap > .roadmap-controls input[type="number"] { width: 56px; }
+.roadmap > .roadmap-controls input[type="search"] { width: 130px; }
+.roadmap > .roadmap-controls select { padding-left: 8px; }
+.roadmap > .roadmap-controls .roadmap-chips > div { flex-wrap: nowrap; gap: 4px; }
+.roadmap > .roadmap-controls .roadmap-chip { height: 26px; min-height: 26px; padding: 0 9px; font-size: 11px; }
+.roadmap > .roadmap-controls .roadmap-add { margin-left: auto; gap: 6px; flex-wrap: nowrap; }
+.roadmap > .roadmap-controls .roadmap-add input { width: 150px; }
+.roadmap > .roadmap-controls .roadmap-add button { height: 30px; font-size: 12px; padding: 0 10px; }
+
+/* Test suites, laid out like Azure DevOps Test Plans. */
+.suites-switch { display: flex; gap: 6px; margin: 0 0 10px; }
+.suites-switch button { height: 30px; padding: 0 14px; font-size: 12px; }
+.suites-switch button.on { background: var(--accent-strong, #0f9d7a); color: #fff; }
+.suites-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; align-items: start; }
+.suites-tree, .suites-cases { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.suites-tree { padding: 8px 0; position: sticky; top: 8px; max-height: calc(100vh - 40px); overflow: auto; }
+.suites-tree-head { display: flex; justify-content: space-between; align-items: center; padding: 0 10px 8px; font-size: 13px; }
+.suites-tree-head button { height: 28px; padding: 0 8px; }
+.suite-list, .suite-list ul { list-style: none; margin: 0; padding: 0; }
+.suite-row { display: flex; align-items: center; gap: 2px; padding: 0 6px; }
+.suite-row.on { background: rgba(16,185,129,.14); box-shadow: inset 3px 0 0 var(--accent-strong, #10b981); }
+.suite-twist { background: none; border: 0; padding: 0; min-height: 0; height: 26px; width: 18px; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
+.suite-name { flex: 1; display: flex; align-items: center; gap: 6px; background: none; border: 0; text-align: left; min-height: 0; height: 30px; padding: 0 4px; font-size: 13px; color: inherit; }
+.suite-name span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suite-name small { color: var(--muted); }
+.suite-new { display: flex; gap: 6px; padding: 0 10px 8px; }
+.suite-new input { flex: 1; min-width: 0; height: 30px; font-size: 12px; }
+.suite-new button { height: 30px; padding: 0 10px; font-size: 12px; }
+.suites-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+.suites-head h3 { margin: 0; font-size: 15px; }
+.suites-head > button { height: 30px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+.suites-head input, .suites-head select { height: 30px; font-size: 12px; padding-top: 0; padding-bottom: 0; }
+.suites-head input[type="search"] { width: 180px; }
+.suites-count { font-size: 12px; color: var(--muted); }
+.suites-head .spacer { flex: 1; }
+.suites-bulk { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: rgba(16,185,129,.08); font-size: 12px; }
+.suites-bulk select, .suites-bulk button { height: 28px; font-size: 12px; }
+.suites-table { padding: 0; max-height: 68vh; overflow: auto; }
+.suites-table table { width: 100%; font-size: 13px; }
+.suites-table .link { text-align: left; background: none; border: 0; padding: 0; min-height: 0; color: var(--accent, #34d399); }
+.suite-quick input { width: 100%; height: 32px; font-size: 12px; background: transparent; border: 1px dashed var(--border); }
+.suite-state { padding: 2px 8px; border-radius: 999px; font-size: 11px; background: rgba(255,255,255,.08); }
+.suite-state.s-active { background: rgba(16,185,129,.18); color: #7ee2b8; }
+.suite-state.s-draft { background: rgba(245,158,11,.18); color: #f7c28a; }
+.suite-modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; justify-content: center; align-items: flex-start; padding: 5vh 16px; z-index: 50; overflow: auto; }
+.suite-modal { width: min(860px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 24px 60px rgba(0,0,0,.6); display: flex; flex-direction: column; }
+.suite-modal > header, .suite-modal > footer { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.suite-modal > footer { border-bottom: 0; border-top: 1px solid var(--border); }
+.suite-modal .spacer { flex: 1; }
+.suite-modal-kind { font-size: 12px; color: var(--muted); flex: 1; }
+.suite-modal-body { padding: 14px; display: grid; gap: 12px; max-height: 70vh; overflow: auto; }
+.suite-title { font-size: 20px; height: 44px; font-weight: 600; width: 100%; box-sizing: border-box; }
+.suite-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.suite-fields label, .suite-summary { display: grid; gap: 4px; font-size: 11px; color: var(--muted); }
+.suite-modal h4 { margin: 4px 0 0; font-size: 13px; }
+.suite-steps { width: 100%; border-collapse: collapse; }
+.suite-steps th { text-align: left; font-size: 11px; color: var(--muted); padding: 4px; }
+.suite-steps td { padding: 3px; vertical-align: top; }
+.suite-steps td:first-child { width: 30px; color: var(--muted); }
+.suite-steps td:last-child { width: 36px; }
+.suite-steps textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 34px; font-size: 13px; }
+@media (max-width: 800px) { .suites-layout { grid-template-columns: 1fr; } .suite-fields { grid-template-columns: repeat(2, 1fr); } }
+
+.suite-steps .step-files { width: 190px; font-size: 12px; }
+.step-file { display: inline-flex; align-items: center; gap: 4px; margin: 0 4px 4px 0; padding: 2px 6px; border-radius: 999px; background: rgba(255,255,255,.07); max-width: 170px; }
+.step-file a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent, #34d399); }
+.step-file button { background: none; border: 0; min-height: 0; padding: 0 2px; color: var(--muted); line-height: 1; }
+.step-attach { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--muted); font-size: 12px; margin: 0; }
+.step-attach:hover { color: var(--accent, #34d399); }
+.suite-modal { width: min(980px, 100%); }
+
+.suite-steps .step-files { width: 90px; white-space: nowrap; }
+.step-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; min-height: 0; padding: 0 6px; margin-left: 6px; border-radius: 999px; font-size: 11px; background: rgba(16,185,129,.2); color: #7ee2b8; border: 0; }
+.step-file-list { list-style: none; margin: 6px 0 0; padding: 0; white-space: normal; }
+.step-file-list li { display: flex; align-items: center; gap: 4px; font-size: 11px; margin-bottom: 3px; }
+.step-file-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; color: var(--accent, #34d399); }
+.step-file-list button { background: none; border: 0; min-height: 0; padding: 0 2px; color: var(--muted); }

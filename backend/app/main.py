@@ -76,6 +76,7 @@ def ensure_database_schema(bind=None):
         'cycles': {'start_date':"DATETIME",'end_date':"DATETIME"},
         'executions': {'actual_result':"TEXT NOT NULL DEFAULT ''",'step_results':"JSON NOT NULL DEFAULT '[]'"},
         'defects': {'priority':"VARCHAR(20) NOT NULL DEFAULT 'Medium'",'created_at':"DATETIME",'updated_at':"DATETIME"},
+        'attachments': {'case_id':"INTEGER",'step_id':"VARCHAR(40)"},
         'import_logs': {'checksum':"VARCHAR(64)",'errors':"JSON NOT NULL DEFAULT '[]'"},
     }
     def migrate_columns(connection):
@@ -553,9 +554,84 @@ async def automation_ci_import(cycle_id:int,file:UploadFile=File(...),credential
     raw=await file.read(5_000_001)
     if len(raw)>5_000_000: raise HTTPException(413,'XML file too large')
     return import_junit_content(cycle_id,file.filename or '',raw,s,actor,pid)
-@app.post('/api/executions/{id}/attachments')
-async def upload_attachment(id:int,file:UploadFile=File(...),s:Session=Depends(db),u:User=Depends(user)):
-    e=obj(s,Execution,id);cc=obj(s,CycleCase,e.cycle_case_id);pid=project_for_cycle(s,cc.cycle_id);accessible(s,u,pid)
+class AutomationCaseIn(BaseModel):
+    """One test case sent by an automation tool such as Playwright."""
+    title: str = Field(min_length=1, max_length=300)
+    external_id: Optional[str] = Field(default=None, max_length=500)  # stable key, e.g. "file > describe > title"; sending it again updates instead of duplicating
+    priority: str = 'Medium'
+    kind: str = 'Automated'
+    status: str = 'Active'
+    preconditions: str = ''
+    steps: list[dict] = Field(default_factory=list)
+    folder: Optional[str] = Field(default=None, max_length=200)  # folder name; created when missing
+    test_source: str = Field(default='Playwright', max_length=60)  # where the case came from
+    tags: list[str] = Field(default_factory=list)
+    metadata: dict = Field(default_factory=dict)
+
+class AutomationCasesIn(BaseModel):
+    cases: list[AutomationCaseIn] = Field(min_length=1, max_length=1000)
+
+def integration_actor(credentials, s):
+    """The project-scoped integration token in the Authorization header, and the user it acts as."""
+    token_hash=_hashlib.sha256(credentials.credentials.encode()).hexdigest()
+    api_token=s.scalar(select(ApiToken).where(ApiToken.token_hash==token_hash,ApiToken.revoked==False))
+    expiry=api_token.expires_at.replace(tzinfo=timezone.utc) if api_token and api_token.expires_at and api_token.expires_at.tzinfo is None else (api_token.expires_at if api_token else None)
+    if not api_token or (expiry and expiry<=now()): raise HTTPException(401,'Invalid or expired integration token')
+    return api_token, obj(s,User,api_token.user_id)
+
+@app.post('/api/automation/cases')
+def automation_add_cases(b:AutomationCasesIn,credentials:HTTPAuthorizationCredentials=Depends(HTTPBearer()),s:Session=Depends(db)):
+    """Add test cases from automation (Playwright and friends). Authenticated with a project integration token;
+    cases that carry an external_id already stored for the project are updated rather than duplicated."""
+    api_token, actor = integration_actor(credentials, s)
+    pid=api_token.project_id
+    existing={}
+    for row in s.scalars(select(TestCase).where(TestCase.project_id==pid)).all():
+        key=(row.import_metadata or {}).get('external_id')
+        if key: existing[key]=row
+    results=[];created=updated=unchanged=failed=0
+    for index,item in enumerate(b.cases):
+        title=item.title.strip()
+        if not title: results.append({'index':index,'error':'Title is required'});failed+=1;continue
+        if item.priority not in ('Low','Medium','High','Critical') or item.kind not in ('Manual','Automated','Both') or item.status not in ('Active','Draft','Deprecated'):
+            results.append({'index':index,'title':title,'error':'Invalid priority, kind or status'});failed+=1;continue
+        folder_id=None
+        if item.folder and item.folder.strip():
+            name=item.folder.strip()
+            folder=s.scalar(select(TestFolder).where(TestFolder.project_id==pid,TestFolder.name==name))
+            if not folder:
+                folder=TestFolder(project_id=pid,name=name);s.add(folder);s.flush()
+            folder_id=folder.id
+        steps=[st for st in item.steps if isinstance(st,dict)]
+        meta=dict(item.metadata)|{'source':'automation','test_source':item.test_source.strip() or 'Playwright'}
+        if item.external_id: meta['external_id']=item.external_id
+        if item.tags: meta['tags']=item.tags
+        case=existing.get(item.external_id) if item.external_id else None
+        if case is None:
+            case=TestCase(project_id=pid,folder_id=folder_id,title=title,priority=item.priority,kind=item.kind,status=item.status,author_id=actor.id,custom_values={},import_metadata=meta)
+            s.add(case);s.flush()
+            s.add(CaseVersion(case_id=case.id,version=1,preconditions=item.preconditions,steps=steps,author_id=actor.id))
+            audit(s,actor.id,'create','test_case',case.id,pid,after=data(case))
+            if item.external_id: existing[item.external_id]=case
+            created+=1;results.append({'index':index,'id':case.id,'key':f'TC-{case.id}','title':title,'result':'created'});continue
+        current=s.scalar(select(CaseVersion).where(CaseVersion.case_id==case.id,CaseVersion.version==case.version))
+        same=(case.title==title and case.priority==item.priority and case.kind==item.kind and case.status==item.status and case.folder_id==folder_id
+              and (current.preconditions if current else '')==item.preconditions and (current.steps if current else [])==steps and not case.archived)
+        if same:
+            case.import_metadata=(case.import_metadata or {})|meta
+            unchanged+=1;results.append({'index':index,'id':case.id,'key':f'TC-{case.id}','title':title,'result':'unchanged'});continue
+        before=data(case)
+        case.title=title;case.priority=item.priority;case.kind=item.kind;case.status=item.status;case.folder_id=folder_id;case.archived=False
+        case.import_metadata=(case.import_metadata or {})|meta
+        case.version+=1;case.updated_at=now()
+        s.add(CaseVersion(case_id=case.id,version=case.version,preconditions=item.preconditions,steps=steps,author_id=actor.id))
+        audit(s,actor.id,'update','test_case',case.id,pid,before,data(case))
+        updated+=1;results.append({'index':index,'id':case.id,'key':f'TC-{case.id}','title':title,'result':'updated'})
+    s.commit()
+    return {'project_id':pid,'created':created,'updated':updated,'unchanged':unchanged,'failed':failed,'cases':results}
+
+async def store_attachment(file,pid,s,u,**link):
+    """Validate an upload (type, size, real content) and save it; `link` says what it belongs to."""
     if file.size and file.size>MAX_UPLOAD_BYTES: raise HTTPException(413,'Attachment exceeds the size limit')
     raw=await file.read(MAX_UPLOAD_BYTES+1)
     if len(raw)>MAX_UPLOAD_BYTES: raise HTTPException(413,'Attachment exceeds the size limit')
@@ -570,7 +646,30 @@ async def upload_attachment(id:int,file:UploadFile=File(...),s:Session=Depends(d
     key=secrets.token_hex(24);path=os.path.join(UPLOAD_DIR,key)
     os.makedirs(UPLOAD_DIR,exist_ok=True)
     with open(path,'xb') as stream: stream.write(raw)
-    x=Attachment(project_id=pid,execution_id=id,filename=original[:255] or 'attachment'+ext,content_type=mime,size=len(raw),storage_key=key,uploaded_by=u.id);s.add(x);s.flush();audit(s,u.id,'upload','attachment',x.id,pid,after={'filename':x.filename,'size':x.size});s.commit();return data(x)
+    x=Attachment(project_id=pid,**link,filename=original[:255] or 'attachment'+ext,content_type=mime,size=len(raw),storage_key=key,uploaded_by=u.id);s.add(x);s.flush();audit(s,u.id,'upload','attachment',x.id,pid,after={'filename':x.filename,'size':x.size});s.commit();return data(x)
+@app.post('/api/executions/{id}/attachments')
+async def upload_attachment(id:int,file:UploadFile=File(...),s:Session=Depends(db),u:User=Depends(user)):
+    e=obj(s,Execution,id);cc=obj(s,CycleCase,e.cycle_case_id);pid=project_for_cycle(s,cc.cycle_id);accessible(s,u,pid)
+    return await store_attachment(file,pid,s,u,execution_id=id)
+@app.post('/api/cases/{id}/attachments')
+async def upload_case_attachment(id:int,step_id:Optional[str]=None,file:UploadFile=File(...),s:Session=Depends(db),u:User=Depends(user)):
+    """Attach a file to a test case, or to one of its steps (step_id is the step's own id)."""
+    case=obj(s,TestCase,id);accessible(s,u,case.project_id);require_project_role(s,u,case.project_id,('admin','lead','tester'))
+    if step_id is not None and len(step_id)>40: raise HTTPException(400,'Invalid step id')
+    return await store_attachment(file,case.project_id,s,u,case_id=id,step_id=step_id or None)
+@app.get('/api/cases/{id}/attachments')
+def case_attachments(id:int,s:Session=Depends(db),u:User=Depends(user)):
+    case=obj(s,TestCase,id);accessible(s,u,case.project_id)
+    return [data(x) for x in s.scalars(select(Attachment).where(Attachment.case_id==id).order_by(Attachment.id)).all()]
+@app.delete('/api/attachments/{id}')
+def delete_attachment(id:int,s:Session=Depends(db),u:User=Depends(user)):
+    x=obj(s,Attachment,id);accessible(s,u,x.project_id)
+    if x.case_id is None: raise HTTPException(400,'Execution evidence cannot be deleted')
+    require_project_role(s,u,x.project_id,('admin','lead','tester'))
+    path=os.path.join(UPLOAD_DIR,x.storage_key)
+    audit(s,u.id,'delete','attachment',id,x.project_id,before={'filename':x.filename,'case_id':x.case_id,'step_id':x.step_id});s.delete(x);s.commit()
+    with suppress(OSError): os.remove(path)
+    return {'ok':True}
 @app.get('/api/attachments/{id}')
 def get_attachment(id:int,s:Session=Depends(db),u:User=Depends(user)):
     x=obj(s,Attachment,id);accessible(s,u,x.project_id);path=os.path.join(UPLOAD_DIR,x.storage_key)

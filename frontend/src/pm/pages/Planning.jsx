@@ -1,10 +1,15 @@
 import React from 'react'
 import TabStats from '../components/TabStats'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import PlanFilterDialog from '../components/PlanFilterDialog'
 import {
   ALL_SPRINTS,
   BACKLOG,
   SCRUM_STATUSES,
+  TASK_DATES,
+  ruleReady,
+  formatDay,
   byPerson,
   byStatus,
   daysLeft,
@@ -54,7 +59,80 @@ function TrashIcon() {
 }
 
 /** Hours read better without trailing zeros, and a blank cell means nothing. */
+const splitIds = (v) => String(v || '').split(',').filter(Boolean)
 const h = (value) => (value ? String(Math.round(value * 100) / 100) : '')
+
+/**
+ * The Person field: every person on the task shown side by side in one field, and a checklist of
+ * everyone to change it. The first person is the owner (the card the task sits on); the rest share it.
+ * The checklist stays open while ticking and closes on an outside click or Escape.
+ */
+function PeoplePicker({ people, chosen, onToggle, placeholder = 'Everyone', title = 'Choose one or more people' }) {
+  const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState(null)
+  const field = useRef(null)
+  const panel = useRef(null)
+  const nameOf = (id) => people.find((p) => p.id === id)?.name.trim() || 'unnamed'
+  useEffect(() => {
+    if (!open) return undefined
+    const place = () => {
+      const r = field.current?.getBoundingClientRect()
+      if (!r) return
+      const below = window.innerHeight - r.bottom
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - 230))
+      setPos(below < 280 && r.top > below ? { left, bottom: window.innerHeight - r.top + 4 } : { left, top: r.bottom + 4 })
+    }
+    place()
+    const away = (e) => !panel.current?.contains(e.target) && !field.current?.contains(e.target) && setOpen(false)
+    const key = (e) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', away)
+    window.addEventListener('keydown', key)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open])
+
+  const host = field.current?.closest('.pm-root') || document.body
+  return (
+    <div className="person-multi">
+      <button
+        ref={field}
+        type="button"
+        className="person-multi-field"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title={title}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="person-multi-names">
+          {chosen.length
+            ? chosen.map((id) => <span key={id} className="co-chip">{nameOf(id)}</span>)
+            : <span className="muted">{placeholder}</span>}
+        </span>
+        <span aria-hidden="true">▾</span>
+      </button>
+      {open && pos && createPortal(
+        <ul ref={panel} className="co-pop" style={pos} role="listbox" aria-multiselectable="true">
+          <li className="co-assign-head">Pick one or more</li>
+          {people.map((p) => (
+            <li key={p.id}>
+              <label>
+                <input type="checkbox" checked={chosen.includes(p.id)} onChange={() => onToggle(p.id)} />
+                {p.name.trim() || 'unnamed'}
+              </label>
+            </li>
+          ))}
+        </ul>,
+        host
+      )}
+    </div>
+  )
+}
 
 /**
  * The planning table: every task of one sprint on one line, with the estimate
@@ -62,9 +140,10 @@ const h = (value) => (value ? String(Math.round(value * 100) / 100) : '')
  * foot. It is the same board as the Scrum tab — the state is shared — so an
  * estimate typed here shows up there and is saved the same way.
  */
-export default function Planning({ trackerView, sharedSprint = '', onSharedSprint }) {
+export default function Planning({ trackerView, toolsRef, sharedSprint = '', onSharedSprint }) {
   const { people, setPeople, sprints, view, setView, features, addTasks, store } = useScrum()
   const [adding, setAdding] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [openTaskId, setOpenTaskId] = useState(null)
   const [mailing, setMailing] = useState(false)
   // Sorting is a way of reading the table, not a setting: it starts off, and a
@@ -118,10 +197,12 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
     () =>
       planningRows(people, sprintId, {
         hideDone: view.planHideDone,
-        personId: view.planPersonId
+        personId: view.planPersonId,
+        rules: view.planRules
       }),
-    [people, sprintId, view.planHideDone, view.planPersonId]
+    [people, sprintId, view.planHideDone, view.planPersonId, view.planRules]
   )
+  const pickedPeople = splitIds(view.planPersonId).filter((id) => people.some((p) => p.id === id))
   const sprintNameOf = (id) => sprints.find((s) => s.id === id)?.name.trim() || ''
   const featureTitleOf = (id) => features.find((f) => f.id === id)?.feature.trim() || ''
 
@@ -148,8 +229,20 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
 
   const totals = useMemo(() => timeTotals(rows), [rows])
   const pivot = useMemo(
-    () => pivotRows(rows, view.planGroupBy === 'status' ? byStatus : byPerson),
-    [rows, view.planGroupBy]
+    () => {
+      if (view.planGroupBy === 'status') return pivotRows(rows, byStatus)
+      // A shared task counts under its owner and under everyone else on it.
+      const expanded = rows.flatMap((row) => [
+        row,
+        ...(row.task.coAssignees || [])
+          .filter((id) => id !== row.person.id)
+          .map((id) => people.find((p) => p.id === id))
+          .filter(Boolean)
+          .map((person) => ({ person, task: row.task }))
+      ])
+      return pivotRows(expanded, byPerson)
+    },
+    [rows, view.planGroupBy, people]
   )
 
 
@@ -241,11 +334,19 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
   }
 
   const left = sprint ? daysLeft(sprint) : null
+  const activeFilters = (view.planRules || []).filter(ruleReady).length
 
   return (
     <>
       <TabStats id="planning">
         <div className="stats">
+          <div>
+            <span>
+              {sprint ? sprintRange(sprint) : sprintId === BACKLOG ? 'No sprint' : 'All sprints'}
+              {sprint && isCurrentSprint(sprint) && <span className="ck-flag">current</span>}
+            </span>
+            <small>{sprint ? 'sprint dates' : 'scope'}</small>
+          </div>
           <div>
             <span>{totals.tasks}</span>
             <small>tasks</small>
@@ -272,9 +373,9 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
         <p className="warn">The QA backend is not reachable — changes are kept in this browser and will sync once it is running again.</p>
       )}
 
-      <section className="controls plan-controls">
+      <section className="controls plan-controls scrum-toolbar">
         <label>
-          🏃 Sprint
+          Sprint
           <select
             value={sprintId === null ? ALL_SPRINTS : sprintId}
             onChange={(e) => {
@@ -293,38 +394,20 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
           </select>
         </label>
         <label>
-          👤 Person
-          <select
-            value={view.planPersonId}
-            onChange={(e) => setView((v) => ({ ...v, planPersonId: e.target.value }))}
-          >
-            <option value="">Everyone</option>
-            {people.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name.trim() || 'unnamed'}
-                {p.role.trim() ? ` · ${p.role.trim()}` : ''}
-              </option>
-            ))}
-          </select>
+          Person
+          <PeoplePicker
+            people={people}
+            chosen={pickedPeople}
+            placeholder="Everyone"
+            onToggle={(id) =>
+              setView((v) => {
+                const cur = splitIds(v.planPersonId)
+                const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+                return { ...v, planPersonId: next.join(',') }
+              })
+            }
+          />
         </label>
-        <div className="status-filter">
-          <span className="filter-caption">Group the pivot by</span>
-          <div className="chips">
-            {[
-              { id: 'person', label: 'Person' },
-              { id: 'status', label: 'Status' }
-            ].map((option) => (
-              <button
-                type="button"
-                key={option.id}
-                className={`chip${view.planGroupBy === option.id ? ' on' : ''}`}
-                onClick={() => setView((v) => ({ ...v, planGroupBy: option.id }))}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
         <label className="check">
           <input
             type="checkbox"
@@ -333,20 +416,31 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
           />
           Hide done
         </label>
-        {(view.planPersonId || sprintId === null) && (
+        {(view.planPersonId || activeFilters > 0 || sprintId === null) && (
           <button
             type="button"
             className="link"
             onClick={() =>
-              setView((v) => ({ ...v, planPersonId: '', planSprintId: defaultSprintId(sprints) }))
+              setView((v) => ({ ...v, planPersonId: '', planRules: [], planSprintId: defaultSprintId(sprints) }))
             }
           >
             clear filters
           </button>
         )}
-        <div className="spacer" />
         <button
           type="button"
+          className={filtersOpen || activeFilters ? 'chip on' : 'chip'}
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((o) => !o)}
+          title="Build a filter with AND / OR rules"
+        >
+          Filters{activeFilters ? ` · ${activeFilters}` : ''} ▾
+        </button>
+        <div className="spacer" />
+        {toolsRef && <div className="plan-tools" ref={toolsRef} />}
+        <button
+          type="button"
+          className="primary"
           onClick={() => setAdding(true)}
           disabled={!people.length || trackerSprint}
           title={trackerSprint ? 'Use Add task in the tracker table below for this sprint' : undefined}
@@ -360,22 +454,20 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
         >
           ✉ Planning Summary Email
         </button>
-        <span className="muted plan-scope">
-          {sprint ? (
-            <>
-              {sprintRange(sprint)}
-              {isCurrentSprint(sprint) && <span className="ck-flag">current</span>}
-              {left !== null && left >= 0 ? ` · ${left} day(s) left` : ''}
-            </>
-          ) : sprintId === BACKLOG ? (
-            'Tasks with no sprint'
-          ) : (
-            'Every sprint and the backlog'
-          )}
-          {' · '}
-          {totals.open} open · {totals.done} done
-        </span>
       </section>
+      {filtersOpen && (
+        <PlanFilterDialog
+          rules={view.planRules || []}
+          people={people}
+          sprints={sprints}
+          features={features}
+          onClose={() => setFiltersOpen(false)}
+          onApply={(rules) => {
+            setView((v) => ({ ...v, planRules: rules }))
+            setFiltersOpen(false)
+          }}
+        />
+      )}
 
       {trackerSprint ? (
         trackerView(sprint.name)
@@ -464,6 +556,7 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
                   { key: 'spent', label: 'Spent h' },
                   { key: 'result', label: 'Result', left: true },
                   { key: 'issues', label: 'Issues' },
+                  ...TASK_DATES.map((d) => ({ key: d.key, label: d.label, left: true })),
                   { key: '', label: '' }
                 ].map((column) => (
                   <th
@@ -515,15 +608,12 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
                     </td>
                     <th className="left sticky-col">
                       <select
-                        className="task-select person-select"
                         value={person.id}
-                        title="Hand this task to someone else"
+                        aria-label="Person"
                         onChange={(e) => assignRow(task, e.target.value)}
                       >
                         {people.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name.trim() || 'unnamed'}
-                          </option>
+                          <option key={p.id} value={p.id}>{p.name.trim() || 'unnamed'}</option>
                         ))}
                       </select>
                     </th>
@@ -610,6 +700,11 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
                         onChange={(e) => updateTask(person.id, task.id, { issues: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
                       />
                     </td>
+                    {TASK_DATES.map((d) => (
+                      <td key={d.key} className="left">
+                        <span className="muted" aria-label={`${d.label} date`}>{task[d.key] ? formatDay(task[d.key]) : '—'}</span>
+                      </td>
+                    ))}
                     <td className="row-actions">
                       <button
                         type="button"
@@ -645,6 +740,7 @@ export default function Planning({ trackerView, sharedSprint = '', onSharedSprin
                 <td>{h(totals.spent) || '—'}</td>
                 <td />
                 <td>{totals.issues || ''}</td>
+                {TASK_DATES.map((d) => <td key={d.key} />)}
                 <td />
               </tr>
             </tfoot>

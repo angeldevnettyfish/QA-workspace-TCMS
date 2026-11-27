@@ -551,3 +551,62 @@ def test_import_metadata_migration_preserves_existing_rows(tmp_path):
         row = connection.exec_driver_sql('SELECT title, import_metadata FROM test_cases WHERE id=1').one()
         assert row == ('Existing case', '{}')
     engine.dispose()
+
+
+def test_playwright_can_add_and_update_cases_with_an_integration_token(client):
+    project = make_project(client)
+    token = client.post(f"/api/automation/tokens?project_id={project['id']}&name=Playwright").json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    body = {"cases": [
+        {"title": "Login works", "external_id": "login.spec.ts > Login works", "priority": "High", "folder": "Login",
+         "steps": [{"action": "Open the page", "expected": "Form shows"}], "tags": ["smoke"]},
+        {"title": "Logout works", "external_id": "login.spec.ts > Logout works"},
+    ]}
+    first = client.post("/api/automation/cases", json=body, headers=headers)
+    assert first.status_code == 200, first.text
+    assert first.json()["created"] == 2
+    again = client.post("/api/automation/cases", json=body, headers=headers).json()
+    assert again["created"] == 0 and again["unchanged"] == 2
+    body["cases"][0]["priority"] = "Critical"
+    changed = client.post("/api/automation/cases", json=body, headers=headers).json()
+    assert changed["updated"] == 1
+    stored = client.get(f"/api/cases?project_id={project['id']}").json()
+    assert len(stored) == 2
+    assert {c["kind"] for c in stored} == {"Automated"}
+    assert client.get("/api/folders", params={"project_id": project["id"]}).json()[0]["name"] == "Login"
+    assert client.post("/api/automation/cases", json=body, headers={"Authorization": "Bearer nope"}).status_code == 401
+    bad = client.post("/api/automation/cases", json={"cases": [{"title": "x", "priority": "Urgent"}]}, headers=headers).json()
+    assert bad["failed"] == 1
+
+
+def test_suites_can_be_renamed_nested_and_deleted_without_losing_cases(client):
+    project = make_project(client)
+    pid = project["id"]
+    parent = client.post(f"/api/folders?project_id={pid}&name=Checkout").json()
+    child = client.post(f"/api/folders?project_id={pid}&name=Payments&parent_id={parent['id']}").json()
+    renamed = client.put(f"/api/folders/{child['id']}", json={"name": "Card payments"})
+    assert renamed.status_code == 200 and renamed.json()["name"] == "Card payments"
+    assert client.put(f"/api/folders/{parent['id']}", json={"set_parent": True, "parent_id": child["id"]}).status_code == 400
+    case = client.post("/api/cases", json={"project_id": pid, "title": "Pay by card", "folder_id": child["id"]}).json()
+    moved = client.post(f"/api/cases/move?project_id={pid}", json={"case_ids": [case["id"]], "folder_id": parent["id"]})
+    assert moved.json()["moved"] == 1
+    assert client.get(f"/api/cases/{case['id']}").json()["folder_id"] == parent["id"]
+    assert client.delete(f"/api/folders/{parent['id']}").status_code == 200
+    assert client.get(f"/api/cases/{case['id']}").json()["folder_id"] is None
+    assert [f["id"] for f in client.get(f"/api/folders?project_id={pid}").json()] == [child["id"]]
+    assert client.get(f"/api/folders?project_id={pid}").json()[0]["parent_id"] is None
+
+
+def test_step_attachments_upload_list_download_and_delete(client):
+    project = make_project(client)
+    case = client.post("/api/cases", json={"project_id": project["id"], "title": "Login",
+                       "steps": [{"id": "st1", "action": "Open", "expected": "Form"}]}).json()
+    up = client.post(f"/api/cases/{case['id']}/attachments?step_id=st1", files={"file": ("shot.txt", b"evidence", "text/plain")})
+    assert up.status_code == 200, up.text
+    assert up.json()["step_id"] == "st1" and up.json()["case_id"] == case["id"]
+    assert client.post(f"/api/cases/{case['id']}/attachments", files={"file": ("bad.exe", b"MZ", "application/octet-stream")}).status_code == 415
+    listing = client.get(f"/api/cases/{case['id']}/attachments").json()
+    assert [a["filename"] for a in listing] == ["shot.txt"]
+    assert client.get(f"/api/attachments/{listing[0]['id']}").content == b"evidence"
+    assert client.delete(f"/api/attachments/{listing[0]['id']}").status_code == 200
+    assert client.get(f"/api/cases/{case['id']}/attachments").json() == []

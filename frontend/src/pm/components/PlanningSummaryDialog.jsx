@@ -1,6 +1,6 @@
 import React from 'react'
 import { useEffect, useMemo, useState } from 'react'
-import { BACKLOG, sprintLabel, sprintRange, todayISO } from '../lib/scrum'
+import { BACKLOG, logEvent, isCurrentSprint, sprintLabel, sprintRange, todayISO } from '../lib/scrum'
 import { useScrum } from '../lib/scrumState'
 import { renderBugChartPng } from '../lib/bugTrend'
 import {
@@ -21,10 +21,25 @@ const NONE = ''
  */
 export default function PlanningSummaryDialog({ onClose, mode = 'planning' }) {
   const standup = mode === 'standup'
-  const { people, sprints, view, setView, day: boardDay } = useScrum()
+  const { people, setPeople, sprints, view, setView, day: boardDay } = useScrum()
+  // Task links in the email point at the app's public address (QA_PUBLIC_URL), else this page's.
+  const [baseUrl, setBaseUrl] = useState(window.location.origin)
+  useEffect(() => {
+    let live = true
+    fetch('/api/resources/public-url', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => live && d?.url && setBaseUrl(d.url))
+      .catch(() => {})
+    return () => { live = false }
+  }, [])
   const [noteDay, setNoteDay] = useState(boardDay || todayISO())
   // null = every sprint, BACKLOG = tasks with no sprint, otherwise one sprint
-  const [scope, setScope] = useState(view.sprintId ?? '__all')
+  // The standup email is always about the sprint running today (the newest one if none is).
+  const currentSprint = useMemo(
+    () => sprints.find((s) => isCurrentSprint(s)) || [...sprints].sort((a, b) => (b.start || '').localeCompare(a.start || ''))[0] || null,
+    [sprints]
+  )
+  const [scope, setScope] = useState(standup ? currentSprint?.id ?? '__all' : view.sprintId ?? '__all')
   const pair = useMemo(() => defaultReviewPair(sprints), [sprints])
   const [previousId, setPreviousId] = useState(pair.previous?.id ?? NONE)
   const [nextId, setNextId] = useState(pair.next?.id ?? NONE)
@@ -55,9 +70,9 @@ export default function PlanningSummaryDialog({ onClose, mode = 'planning' }) {
   const summary = useMemo(
     () =>
       standup
-        ? standupSummary({ people, sprintId: scopeId, sprintName: scopeName, day: noteDay, signature })
-        : planningSummary({ people, previous, next, sprints, signature }),
-    [standup, people, scopeId, scopeName, noteDay, previous, next, sprints, signature]
+        ? standupSummary({ people, sprintId: scopeId, sprintName: scopeName, day: noteDay, signature, baseUrl })
+        : planningSummary({ people, previous, next, sprints, signature, baseUrl }),
+    [standup, people, scopeId, scopeName, noteDay, previous, next, sprints, signature, baseUrl]
   )
   const subject = subjectEdit ?? summary.subject
   // The chart is drawn once here: the preview shows it inline, and Send attaches the same picture.
@@ -106,6 +121,9 @@ export default function PlanningSummaryDialog({ onClose, mode = 'planning' }) {
         }
         throw new Error(typeof detail === 'string' && detail ? detail : `The server answered ${res.status}`)
       }
+      const sprintIds = standup ? (scopeId === null ? null : [scopeId]) : [previous?.id, next?.id].filter(Boolean)
+      const ids = people.flatMap((p) => p.tasks.filter((t) => sprintIds === null || sprintIds.includes(t.sprintId)).map((t) => t.id))
+      setPeople((list) => logEvent(list, ids, 'Emailed', `${standup ? 'Testers’ notes' : 'Planning summary'} sent to ${recipients.join(', ')}`))
       setStatus({ ok: true, text: `Sent to ${recipients.length} recipient(s).` })
     } catch (err) {
       setStatus({ ok: false, text: err.message || String(err) })
@@ -188,12 +206,10 @@ export default function PlanningSummaryDialog({ onClose, mode = 'planning' }) {
                 </label>
                 <label>
                   Sprint
-                  <select value={scope} onChange={(e) => { setScope(e.target.value); setSubjectEdit(null) }}>
-                    <option value="__all">All sprints</option>
-                    {sprintOptions.map((o) => (
-                      <option key={o.id} value={o.id}>{o.label}</option>
-                    ))}
-                    <option value={BACKLOG}>Backlog</option>
+                  <select value={scope} disabled>
+                    {currentSprint
+                      ? <option value={currentSprint.id}>{sprintLabel(currentSprint, sprints.indexOf(currentSprint))} · {sprintRange(currentSprint)}</option>
+                      : <option value="__all">No sprint</option>}
                   </select>
                 </label>
               </>

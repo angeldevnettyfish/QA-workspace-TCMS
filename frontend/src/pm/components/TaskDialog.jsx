@@ -2,6 +2,8 @@ import React from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import {
   SCRUM_STATUSES,
+  TASK_DATES,
+  formatDay,
   TEST_RESULTS,
   BACKLOG,
   blankEntry,
@@ -44,6 +46,7 @@ export default function TaskDialog({ taskId, onClose }) {
     return null
   }, [people, taskId])
 
+  const [showHistory, setShowHistory] = useState(false)
   const [logDate, setLogDate] = useState(todayISO)
   const [logStart, setLogStart] = useState('09:00')
   const [logEnd, setLogEnd] = useState('')
@@ -276,7 +279,30 @@ export default function TaskDialog({ taskId, onClose }) {
 
           <aside className="td-side">
             <section className="td-side-block">
+              <h3>History</h3>
+              <button type="button" className="secondary" aria-expanded={showHistory} onClick={() => setShowHistory((v) => !v)}>
+                🕘 {showHistory ? 'Hide' : 'Show'} history ({(task.history || []).length})
+              </button>
+              {showHistory && (
+                <ol className="td-history" aria-label="Every event on this task">
+                  {[...(task.history || [])].reverse().map((e) => (
+                    <li key={e.id}>
+                      <time dateTime={e.at}>{new Date(e.at).toLocaleString()}</time>
+                      <strong>{e.event}</strong>
+                      {e.detail && <span>{e.detail}</span>}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+            <section className="td-side-block">
               <h3>Task Info</h3>
+              <dl className="td-info">
+                <div>
+                  <dt>Created by</dt>
+                  <dd>{task.createdBy || '—'}</dd>
+                </div>
+              </dl>
               <dl className="td-info">
                 <div>
                   <dt>Status</dt>
@@ -288,6 +314,14 @@ export default function TaskDialog({ taskId, onClose }) {
                     </select>
                   </dd>
                 </div>
+                {TASK_DATES.map((d) => (
+                  <div key={d.key}>
+                    <dt>{d.label} date</dt>
+                    <dd>
+                      {task[d.key] ? formatDay(task[d.key]) : '—'}
+                    </dd>
+                  </div>
+                ))}
                 <div>
                   <dt>Result</dt>
                   <dd>

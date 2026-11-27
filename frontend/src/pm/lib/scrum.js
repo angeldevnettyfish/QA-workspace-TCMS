@@ -1,17 +1,24 @@
 /** Where a task stands in the sprint; "To Do" is the default for a new one. */
-export const SCRUM_STATUSES = ['To Do', 'In Progress', 'Blocked', 'Done']
+export const SCRUM_STATUSES = ['To Do', 'In Progress', 'Blocked', 'Done', 'Closed']
 
 /**
  * How the statuses stack on a card: what is being worked on sits at the top,
  * then what is stuck, then what is waiting, and finished work last.
  */
-export const STATUS_ORDER = ['In Progress', 'Blocked', 'To Do', 'Done']
+export const STATUS_ORDER = ['In Progress', 'Blocked', 'To Do', 'Done', 'Closed']
 
 /** Everything that is not finished — what a standup actually talks about. */
 /** The outcome of testing a task, set from the task popup. */
 export const TEST_RESULTS = ['Not Run', 'Passed', 'Failed', 'Blocked']
 
-export const OPEN_STATUSES = SCRUM_STATUSES.filter((s) => s !== 'Done')
+export const OPEN_STATUSES = SCRUM_STATUSES.filter((s) => s !== 'Done' && s !== 'Closed')
+
+/** The dates a task carries, which the planning table can filter on. */
+export const TASK_DATES = [
+  { key: 'createdAt', label: 'Created' },
+  { key: 'doneAt', label: 'Done' },
+  { key: 'closedAt', label: 'Closed' }
+]
 
 /** A task with no sprint sits in the backlog; the picker uses the same value. */
 export const BACKLOG = ''
@@ -40,6 +47,16 @@ export const blankTask = () => ({
   featureId: '',
   // Set on every edit, so a card can show the one task that actually moved.
   updatedAt: '',
+  // Day-level dates (YYYY-MM-DD): created is stamped once; done and closed are
+  // stamped when the status changes to them.
+  createdAt: todayISO(),
+  fixedAt: '',
+  doneAt: '',
+  closedAt: '',
+  // Who it was created under (a person's name), and every event on it, oldest first:
+  // { id, at, event, detail }.
+  createdBy: '',
+  history: [],
   // Set only when the notes change, so a standup can report the notes written
   // that day rather than every note ever typed.
   notesAt: '',
@@ -60,6 +77,7 @@ export const blankTask = () => ({
   automatedCases: 0,
   testedAt: '',
   // Set when the task was brought over from the Overview sprint tracker.
+  coAssignees: [],
   trackerId: '',
   // Fingerprint of the shared fields at the last tracker sync.
   trackerBase: '',
@@ -127,6 +145,14 @@ export const normalizeTask = (t) => ({
   sprintId: typeof t?.sprintId === 'string' ? t.sprintId : BACKLOG,
   featureId: typeof t?.featureId === 'string' ? t.featureId : '',
   updatedAt: typeof t?.updatedAt === 'string' ? t.updatedAt : '',
+  createdAt: isDate(t?.createdAt) ? t.createdAt : (typeof t?.updatedAt === 'string' && t.updatedAt.slice(0, 10)) || todayISO(),
+  fixedAt: isDate(t?.fixedAt) ? t.fixedAt : '',
+  doneAt: isDate(t?.doneAt) ? t.doneAt : t?.status === 'Done' && typeof t?.updatedAt === 'string' ? t.updatedAt.slice(0, 10) : '',
+  closedAt: isDate(t?.closedAt) ? t.closedAt : t?.status === 'Closed' && typeof t?.updatedAt === 'string' ? t.updatedAt.slice(0, 10) : '',
+  createdBy: typeof t?.createdBy === 'string' ? t.createdBy : '',
+  history: Array.isArray(t?.history) && t.history.length
+    ? t.history.filter((e) => e && typeof e.at === 'string').slice(-300).map((e) => ({ id: e.id || newId('ev'), at: e.at, event: String(e.event ?? ''), detail: String(e.detail ?? '') }))
+    : [{ id: newId('ev'), at: (typeof t?.updatedAt === 'string' && t.updatedAt) || new Date().toISOString(), event: 'Created', detail: '' }],
   notesAt: typeof t?.notesAt === 'string' ? t.notesAt : '',
   estimate: hours(t?.estimate),
   spent: hours(t?.spent),
@@ -138,6 +164,8 @@ export const normalizeTask = (t) => ({
   testCases: Math.max(0, Math.floor(Number(t?.testCases) || 0)),
   automatedCases: Math.max(0, Math.floor(Number(t?.automatedCases) || 0)),
   testedAt: typeof t?.testedAt === 'string' ? t.testedAt : '',
+  // Other people on the task besides its owner (the card it sits on): person ids.
+  coAssignees: Array.isArray(t?.coAssignees) ? t.coAssignees.filter((id) => typeof id === 'string') : [],
   trackerId: typeof t?.trackerId === 'string' ? t.trackerId : '',
   trackerBase: typeof t?.trackerBase === 'string' ? t.trackerBase : '',
   entries: Array.isArray(t?.entries) ? t.entries.filter(Boolean).map(normalizeEntry) : []
@@ -229,13 +257,62 @@ export function startTaskFor(people, personId, taskId, at = new Date().toISOStri
   })
 }
 
+const TRACKED = [
+  ['title', 'Title'],
+  ['status', 'Status'],
+  ['sprintId', 'Sprint'],
+  ['estimate', 'Estimate h'],
+  ['spent', 'Spent h'],
+  ['issues', 'Issues'],
+  ['testResult', 'Result'],
+  ['notes', 'Notes'],
+  ['featureId', 'Roadmap link'],
+  ['createdAt', 'Created date'],
+  ['fixedAt', 'Fixed date'],
+  ['doneAt', 'Done date'],
+  ['closedAt', 'Closed date']
+]
+const shown = (v) => String(v ?? '')
+
+/** One more event on each named task (an email sent, say), without counting as an edit. */
+export function logEvent(people, ids, event, detail = '') {
+  const wanted = new Set(ids)
+  if (!wanted.size) return people
+  const at = new Date().toISOString()
+  return people.map((p) =>
+    p.tasks.some((t) => wanted.has(t.id))
+      ? { ...p, tasks: p.tasks.map((t) => (wanted.has(t.id) ? { ...t, history: [...(t.history || []), { id: newId('ev'), at, event, detail }].slice(-300) } : t)) }
+      : p
+  )
+}
+
 /** Stamps a task as just edited, and its notes too when those are what changed. */
 export const touchTask = (task, patch = {}) => {
   const now = new Date().toISOString()
   const noteChanged = 'notes' in patch && String(patch.notes ?? '') !== String(task.notes ?? '')
+  // Moving to Done or Closed stamps that day; moving away clears it (unless the patch sets it).
+  const dates = {}
+  if ('status' in patch && patch.status !== task.status) {
+    const day = todayISO()
+    if (patch.status === 'Done') dates.doneAt = day
+    else if (task.status === 'Done') dates.doneAt = ''
+    if (patch.status === 'Closed') dates.closedAt = day
+    else if (task.status === 'Closed') dates.closedAt = ''
+  }
+  const merged = { ...task, ...dates, ...patch }
+  const changes = []
+  for (const [key, label] of TRACKED) {
+    if (!(key in patch) && !(key in dates)) continue
+    const before = shown(task[key])
+    const after = shown(merged[key])
+    if (before !== after) changes.push(key === 'notes' ? `${label} edited` : `${label}: ${before || '—'} → ${after || '—'}`)
+  }
+  const history = changes.length ? [...(task.history || []), { id: newId('ev'), at: now, event: 'status' in patch && patch.status !== task.status ? 'Status changed' : 'Updated', detail: changes.join('; ') }].slice(-300) : task.history || []
   return {
     ...task,
+    ...dates,
     ...patch,
+    history,
     updatedAt: now,
     notesAt: noteChanged ? now : task.notesAt || ''
   }
@@ -267,7 +344,9 @@ export const normalizePerson = (p) => ({
   // What ties a card to whoever signed in; the name is the fallback.
   email: String(p?.email ?? '').trim().toLowerCase(),
   role: String(p?.role ?? ''),
-  tasks: Array.isArray(p?.tasks) ? p.tasks.filter(Boolean).map(normalizeTask) : [],
+  tasks: Array.isArray(p?.tasks)
+    ? p.tasks.filter(Boolean).map(normalizeTask).map((t) => (t.createdBy ? t : { ...t, createdBy: String(p?.name ?? '').trim(), history: t.history.map((e) => (e.event === 'Created' && !e.detail ? { ...e, detail: `by ${String(p?.name ?? '').trim() || 'unnamed'}` } : e)) }))
+    : [],
   log: Array.isArray(p?.log) ? p.log.filter(Boolean).map(normalizeNote) : []
 })
 
@@ -386,7 +465,7 @@ export function noteDateLabel(date, on = todayISO()) {
   return formatDay(date)
 }
 
-export const isOpen = (task) => task.status !== 'Done'
+export const isOpen = (task) => task.status !== 'Done' && task.status !== 'Closed'
 
 /** A sprint is current when today falls inside its dates. */
 export function isCurrentSprint(sprint, on = todayISO()) {
@@ -577,7 +656,8 @@ export function moveTask(people, taskId, toPersonId) {
   // Re-picking the current assignee is a no-op, not a reshuffle: hand back the
   // same array so nothing re-renders and nothing is saved.
   if (held.person.id === toPersonId) return people
-  const moved = held.task
+  const target = people.find((p) => p.id === toPersonId)
+  const moved = { ...held.task, history: [...(held.task.history || []), { id: newId('ev'), at: new Date().toISOString(), event: 'Reassigned', detail: `${held.person.name.trim() || 'unnamed'} → ${target.name.trim() || 'unnamed'}` }].slice(-300) }
   return people.map((person) => {
     if (person.id === toPersonId) {
       if (person.tasks.some((t) => t.id === taskId)) return person
@@ -693,16 +773,110 @@ export function filterBoard(
  * tasks in board order — which is what planning needs: one row per piece of
  * work, regardless of whose card it sits on.
  */
-export function planningRows(people, sprintId = null, { hideDone = false, personId = '' } = {}) {
+export function planningRows(people, sprintId = null, { hideDone = false, personId = '', rules = [] } = {}) {
+  // personId may name several people, comma separated.
+  const wanted = String(personId || '').split(',').filter(Boolean)
   return people
-    .filter((person) => !personId || person.id === personId)
     .flatMap((person) =>
       sortTasks(person.tasks)
+        // Filtering by a person keeps their own tasks and the ones they are also on.
+        .filter((task) => !wanted.length || wanted.includes(person.id) || (task.coAssignees || []).some((id) => wanted.includes(id)))
         .filter((task) => sprintId === null || task.sprintId === sprintId)
         .filter((task) => !hideDone || isOpen(task))
+        .filter((task) => matchesRules(rules, task, person))
         .map((task) => ({ person, task }))
     )
 }
+
+
+/* ------------------------------------------------------------------ *
+ * Planning filter rules: "Created by is Tina AND Status is Done OR ..."
+ * ------------------------------------------------------------------ */
+
+const OPS = {
+  text: [['contains', 'contains'], ['not_contains', 'does not contain'], ['is', 'is']],
+  select: [['is', 'is'], ['is_not', 'is not']],
+  number: [['eq', '='], ['gt', '>'], ['gte', '≥'], ['lt', '<'], ['lte', '≤']],
+  date: [['on', 'is on'], ['before', 'is before'], ['after', 'is after']]
+}
+
+/** Only fields a task really has: the title, owner, status, sprint, roadmap link, hours, issues, result, creator and dates. */
+export const FILTER_FIELDS = [
+  { key: 'title', label: 'Task', type: 'text' },
+  { key: 'person', label: 'Person', type: 'select' },
+  { key: 'status', label: 'Status', type: 'select' },
+  { key: 'sprint', label: 'Sprint', type: 'select' },
+  { key: 'feature', label: 'Roadmap item', type: 'select' },
+  { key: 'createdBy', label: 'Created by', type: 'select' },
+  { key: 'testResult', label: 'Result', type: 'select' },
+  { key: 'estimate', label: 'Estimate h', type: 'number' },
+  { key: 'spent', label: 'Spent h', type: 'number' },
+  { key: 'issues', label: 'Issues', type: 'number' },
+  { key: 'createdAt', label: 'Created date', type: 'date' },
+  { key: 'doneAt', label: 'Done date', type: 'date' },
+  { key: 'closedAt', label: 'Closed date', type: 'date' }
+]
+
+export const filterOps = (fieldKey) => OPS[FILTER_FIELDS.find((f) => f.key === fieldKey)?.type || 'text']
+
+export const blankRule = (field = 'status', join = 'and') => {
+  const type = FILTER_FIELDS.find((f) => f.key === field)?.type || 'text'
+  return { id: newId('fr'), field, op: OPS[type][0][0], value: '', join }
+}
+
+/** A rule with nothing to compare against does not narrow anything yet. */
+export const ruleReady = (r) => r.value !== '' && r.value != null
+
+function ruleHolds(rule, task, person) {
+  const field = FILTER_FIELDS.find((f) => f.key === rule.field)
+  if (!field) return true
+  const actual =
+    rule.field === 'title' ? task.title
+    : rule.field === 'person' ? person.id
+    : rule.field === 'sprint' ? task.sprintId
+    : rule.field === 'feature' ? task.featureId
+    : rule.field === 'spent' ? spentHours(task)
+    : task[rule.field]
+  const want = rule.value
+  switch (rule.op) {
+    case 'contains': return String(actual ?? '').toLowerCase().includes(String(want).toLowerCase())
+    case 'not_contains': return !String(actual ?? '').toLowerCase().includes(String(want).toLowerCase())
+    case 'is': return field.type === 'text' ? String(actual ?? '').trim().toLowerCase() === String(want).trim().toLowerCase() : String(actual ?? '') === want
+    case 'is_not': return String(actual ?? '') !== want
+    case 'eq': return Number(actual) === Number(want)
+    case 'gt': return Number(actual) > Number(want)
+    case 'gte': return Number(actual) >= Number(want)
+    case 'lt': return Number(actual) < Number(want)
+    case 'lte': return Number(actual) <= Number(want)
+    case 'on': return Boolean(actual) && actual === want
+    case 'before': return Boolean(actual) && actual < want
+    case 'after': return Boolean(actual) && actual > want
+    default: return true
+  }
+}
+
+/** Rules are read left to right: each one joins the result so far with AND or OR. */
+export function matchesRules(rules, task, person) {
+  const ready = (rules || []).filter(ruleReady)
+  if (!ready.length) return true
+  return ready.reduce((acc, rule, i) => {
+    const hit = ruleHolds(rule, task, person)
+    if (i === 0) return hit
+    return rule.join === 'or' ? acc || hit : acc && hit
+  }, true)
+}
+
+export const normalizeRules = (raw) =>
+  (Array.isArray(raw) ? raw : [])
+    .filter((r) => r && FILTER_FIELDS.some((f) => f.key === r.field))
+    .map((r) => ({
+      id: typeof r.id === 'string' ? r.id : newId('fr'),
+      field: r.field,
+      op: filterOps(r.field).some(([k]) => k === r.op) ? r.op : filterOps(r.field)[0][0],
+      value: typeof r.value === 'string' ? r.value : typeof r.value === 'number' ? String(r.value) : '',
+      join: r.join === 'or' ? 'or' : 'and'
+    }))
+    .slice(0, 20)
 
 /** Estimated against spent for a set of rows, with the counts that frame it. */
 export function timeTotals(rows = [], now = Date.now()) {
@@ -749,7 +923,7 @@ export const byPerson = ({ person }) => ({
 export const byStatus = ({ task }) => ({ key: task.status, label: task.status })
 
 /** The columns the planning table can be sorted by. */
-export const PLAN_SORTS = ['person', 'task', 'status', 'sprint', 'roadmap', 'estimate', 'spent', 'result', 'issues']
+export const PLAN_SORTS = ['person', 'task', 'status', 'sprint', 'roadmap', 'estimate', 'spent', 'result', 'issues', 'createdAt', 'fixedAt', 'doneAt', 'closedAt']
 
 /**
  * Sorts the planning table by one column. Status sorts by where it sits in the
@@ -780,6 +954,11 @@ export function sortPlanningRows(rows, key, dir = 'asc', { sprintOf, featureOf }
         return TEST_RESULTS.indexOf(row.task.testResult)
       case 'issues':
         return row.task.issues
+      case 'createdAt':
+      case 'fixedAt':
+      case 'doneAt':
+      case 'closedAt':
+        return row.task[key] || ''
       default:
         return spentHours(row.task)
     }

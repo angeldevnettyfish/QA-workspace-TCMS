@@ -283,35 +283,62 @@ export default function Scrum() {
    * following Wednesday — and the name that matches its week, so the usual case
    * needs no typing at all. Everything stays editable.
    */
-  const addSprint = () => {
-    const next = nextSprintWindow(sprints)
-    const sprint = {
-      ...blankSprint(),
-      id: newId('sp'),
-      name: next.name,
-      start: next.start,
-      end: next.end
+  // "+ Add sprint" opens a small form for the name and dates before anything is created.
+  const [newSprint, setNewSprint] = useState(null)
+  const addSprint = () => setNewSprint(nextSprintWindow(sprints))
+  const createSprint = (e) => {
+    e.preventDefault()
+    if (!newSprint || !newSprint.name.trim() || (newSprint.start && newSprint.end && newSprint.end < newSprint.start)) return
+    if (newSprint.id) {
+      updateSprint(newSprint.id, { name: newSprint.name.trim(), start: newSprint.start, end: newSprint.end })
+      setNewSprint(null)
+      return
     }
+    const sprint = { ...blankSprint(), id: newId('sp'), name: newSprint.name.trim(), start: newSprint.start, end: newSprint.end }
     setSprints((list) => [...list, sprint])
     setSprintId(sprint.id)
-    requestAnimationFrame(() => {
-      document.querySelector(`[data-sprint-input="${sprint.id}"]`)?.select()
-    })
+    setNewSprint(null)
   }
+  useEffect(() => {
+    if (!newSprint) return undefined
+    const onKey = (e) => e.key === 'Escape' && setNewSprint(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [newSprint !== null])
 
   const updateSprint = (id, patch) =>
     setSprints((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s)))
 
   /** Deleting a sprint keeps its tasks: they drop back into the backlog. */
+  // Delete sprint opens a list of every sprint to tick; the open sprint starts ticked.
+  const [deletingIds, setDeletingIds] = useState(null)
+  const [deleteMenu, setDeleteMenu] = useState(false)
   const removeSprint = (sprint) => {
-    const held = sprintStats(people, sprint.id).total
-    const label = sprint.name.trim() || 'this sprint'
-    if (held && !window.confirm(`Delete ${label}? Its ${held} task(s) go back to the backlog.`)) return
-    const left = sprints.filter((s) => s.id !== sprint.id)
+    setDeleteMenu(false)
+    setDeletingIds(new Set([sprint.id]))
+  }
+  const toggleDeleting = (id) =>
+    setDeletingIds((cur) => {
+      const next = new Set(cur)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const confirmRemoveSprints = () => {
+    const ids = deletingIds
+    setDeletingIds(null)
+    if (!ids || !ids.size) return
+    const left = sprints.filter((s) => !ids.has(s.id))
     setSprints(left)
     setPeople((list) => pruneSprintIds(list, left))
     setSprintId(null)
   }
+  useEffect(() => {
+    if (!deletingIds) return undefined
+    const onKey = (e) => e.key === 'Escape' && setDeletingIds(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [deletingIds !== null])
 
   const toggleStatus = (status) =>
     setView((v) => ({
@@ -329,7 +356,8 @@ export default function Scrum() {
     () => [...sprints].sort((a, b) => (b.start || '').localeCompare(a.start || '')),
     [sprints]
   )
-  const latestSprint = sortedSprints[0] || null
+  // The pinned chip is the sprint running today (the newest one if none is).
+  const latestSprint = sortedSprints.find((s) => isCurrentSprint(s)) || sortedSprints[0] || null
   const allCount = useMemo(() => people.reduce((n, person) => n + person.tasks.length, 0), [people])
   const menuLabel = useMemo(() => {
     if (view.sprintId === null) return { text: 'All sprints', active: true }
@@ -354,25 +382,18 @@ export default function Scrum() {
               <span>{stats.people}</span>
               <small>people</small>
             </div>
-            <div>
-              <span>{stats.open}</span>
-              <small>ongoing</small>
-            </div>
-            {stats.Blocked > 0 && (
-              <div>
-                <span>{stats.Blocked}</span>
-                <small>blocked</small>
+            {SCRUM_STATUSES.map((status) => (
+              <div key={status} className={`stat-${status.toLowerCase().replace(/\s+/g, '-')}`}>
+                <span>{stats[status]}</span>
+                <small>{status.toLowerCase()}</small>
               </div>
-            )}
-            <div>
-              <span>{stats.done}</span>
-              <small>done</small>
-            </div>
+            ))}
           </div>
         )}
 
       </TabStats>
 
+      <div className="scrum-toolbar">
       <section className="sprint-bar">
         <span className="filter-caption">Sprint</span>
         <div className="chips">
@@ -381,7 +402,7 @@ export default function Scrum() {
               type="button"
               className={`chip${view.sprintId === latestSprint.id ? ' on' : ''}${isCurrentSprint(latestSprint) ? ' current' : ''}`}
               onClick={() => setSprintId(latestSprint.id)}
-              title={`Latest sprint · ${sprintRange(latestSprint)}`}
+              title={`${isCurrentSprint(latestSprint) ? 'Current' : 'Latest'} sprint · ${sprintRange(latestSprint)}`}
             >
               {sprintLabel(latestSprint, sprints.indexOf(latestSprint))}
             </button>
@@ -438,57 +459,15 @@ export default function Scrum() {
         <button type="button" onClick={addSprint}>
           + Add sprint
         </button>
+        <button type="button" className="danger-text" disabled={!sprints.length} onClick={() => (selected ? removeSprint(selected) : (setDeleteMenu(false), setDeletingIds(new Set())))}>
+          Delete sprint
+        </button>
+        {selected && selected.start && selected.end && (
+          <span className="sprint-info muted" title="Sprint start and end">
+            {sprintRange(selected)}
+          </span>
+        )}
       </section>
-
-      {selected && (
-        <section className="sprint-detail">
-          <label className="grow-input">
-            Sprint name
-            <input
-              data-sprint-input={selected.id}
-              value={selected.name}
-              placeholder={`Sprint ${selectedIndex + 1}`}
-              onChange={(e) => updateSprint(selected.id, { name: e.target.value })}
-            />
-          </label>
-          <label>
-            Starts
-            <input
-              type="date"
-              value={selected.start}
-              onChange={(e) => {
-                const start = e.target.value
-                // Moving the start keeps a two-week sprint two weeks long.
-                const keepLength = start && (!selected.end || selected.end === addDays(selected.start, SPRINT_DAYS - 1))
-                updateSprint(selected.id, keepLength ? { start, end: addDays(start, SPRINT_DAYS - 1) } : { start })
-              }}
-            />
-          </label>
-          <label>
-            Ends
-            <input
-              type="date"
-              value={selected.end}
-              max="2999-12-31"
-              onChange={(e) => updateSprint(selected.id, { end: e.target.value })}
-            />
-          </label>
-          <div className="sprint-meta">
-            <span className="muted">
-              {sprintRange(selected)}
-              {isCurrentSprint(selected) && <span className="ck-flag">current</span>}
-              {left !== null && !isCurrentSprint(selected) && left < 0 && (
-                <span className="ck-flag dup">ended</span>
-              )}
-              {left !== null && left >= 0 && ` · ${left} day(s) left`}
-            </span>
-            <Progress done={sprintStats(people, selected.id).done} total={sprintStats(people, selected.id).total} />
-          </div>
-          <button type="button" className="danger-text" onClick={() => removeSprint(selected)}>
-            Delete sprint
-          </button>
-        </section>
-      )}
 
       <section className="controls board-controls">
         <label className="grow-input">
@@ -500,33 +479,6 @@ export default function Scrum() {
             placeholder="filter people or tasks"
           />
         </label>
-        <div className="status-filter">
-          <span className="filter-caption">
-            Status
-            {view.statuses.length > 0 && (
-              <button
-                type="button"
-                className="link"
-                onClick={() => setView((v) => ({ ...v, statuses: [] }))}
-              >
-                clear
-              </button>
-            )}
-          </span>
-          <div className="chips">
-            {SCRUM_STATUSES.map((s) => (
-              <button
-                type="button"
-                key={s}
-                className={`chip${statuses.has(s) ? ' on' : ''}`}
-                title={`${stats[s]} task(s) — click to show only ${s}`}
-                onClick={() => toggleStatus(s)}
-              >
-                {s} <span className="chip-count">{stats[s]}</span>
-              </button>
-            ))}
-          </div>
-        </div>
         <label className="check">
           <input
             type="checkbox"
@@ -572,6 +524,7 @@ export default function Scrum() {
           + Add person
         </button>
       </section>
+      </div>
 
       {!store.loading && !store.online && (
         <p className="warn">
@@ -996,6 +949,116 @@ export default function Scrum() {
         />
       )}
 
+      {newSprint && (
+        <div className="confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setNewSprint(null)}>
+          <form className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="new-sprint-title" onSubmit={createSprint}>
+            <h2 id="new-sprint-title">{newSprint.id ? 'Edit sprint' : 'Add sprint'}</h2>
+            <div className="sprint-form">
+              <label>
+                Sprint name
+                <input autoFocus required value={newSprint.name} onChange={(e) => setNewSprint((n) => ({ ...n, name: e.target.value }))} />
+              </label>
+              <div className="sprint-form-dates">
+                <label>
+                  Starts
+                  <input
+                    type="date"
+                    required
+                    value={newSprint.start}
+                    onChange={(e) => {
+                      const start = e.target.value
+                      setNewSprint((n) => ({ ...n, start, end: start && (!n.end || n.end < start) ? addDays(start, SPRINT_DAYS - 1) : n.end }))
+                    }}
+                  />
+                </label>
+                <label>
+                  Ends
+                  <input type="date" required min={newSprint.start || undefined} max="2999-12-31" value={newSprint.end} onChange={(e) => setNewSprint((n) => ({ ...n, end: e.target.value }))} />
+                </label>
+              </div>
+              {newSprint.start && newSprint.end && newSprint.end < newSprint.start && <p className="confirm-warn">The end date must be on or after the start date.</p>}
+            </div>
+            <div className="confirm-actions">
+              <button type="button" onClick={() => setNewSprint(null)}>Cancel</button>
+              <button type="submit" className="primary">{newSprint.id ? 'Save' : 'Create sprint'}</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {deletingIds && (() => {
+        const rows = sortedSprints.map((sprint) => ({ sprint, stats: sprintStats(people, sprint.id) }))
+        const chosen = rows.filter((r) => deletingIds.has(r.sprint.id))
+        const tasks = chosen.reduce((n, r) => n + r.stats.total, 0)
+        return (
+          <div className="confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setDeletingIds(null)}>
+            <div className="confirm-dialog sprint-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="del-sprint-title">
+              <div className="confirm-icon" aria-hidden="true">!</div>
+              <h2 id="del-sprint-title">Delete sprints</h2>
+              <div className="sprint-delete-picker">
+                <button
+                  type="button"
+                  className="sprint-delete-toggle"
+                  aria-haspopup="listbox"
+                  aria-expanded={deleteMenu}
+                  onClick={() => setDeleteMenu((open) => !open)}
+                >
+                  <span>
+                    {chosen.length
+                      ? chosen.length === 1
+                        ? sprintLabel(chosen[0].sprint, sprints.indexOf(chosen[0].sprint))
+                        : `${chosen.length} sprints selected`
+                      : 'Select sprints to delete'}
+                  </span>
+                  <span aria-hidden="true">▾</span>
+                </button>
+                {deleteMenu && (
+                  <ul className="sprint-delete-list" role="listbox" aria-multiselectable="true" aria-label="Sprints">
+                    {rows.length > 1 && (
+                      <li>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={chosen.length === rows.length}
+                            onChange={(e) => setDeletingIds(new Set(e.target.checked ? rows.map((r) => r.sprint.id) : []))}
+                          />
+                          <span className="sprint-delete-name">Select all</span>
+                          <span className="muted" />
+                          <span className="muted">{rows.length} sprints</span>
+                        </label>
+                      </li>
+                    )}
+                    {rows.map(({ sprint, stats }) => (
+                      <li key={sprint.id} role="option" aria-selected={deletingIds.has(sprint.id)}>
+                        <label>
+                          <input type="checkbox" checked={deletingIds.has(sprint.id)} onChange={() => toggleDeleting(sprint.id)} />
+                          <span className="sprint-delete-name">
+                            {sprintLabel(sprint, sprints.indexOf(sprint))}
+                            {isCurrentSprint(sprint) && <span className="ck-flag">current</span>}
+                          </span>
+                          <span className="muted">{sprintRange(sprint)}</span>
+                          <span className="muted">{stats.total} task(s)</span>
+                        </label>
+                      </li>
+                    ))}
+                    {!rows.length && <li className="muted">There are no sprints.</li>}
+                  </ul>
+                )}
+              </div>
+              {chosen.length > 0 && (
+                <p className="confirm-warn">
+                  {chosen.length} sprint(s) will be deleted.{tasks > 0 ? <> Their <strong>{tasks} task(s)</strong> will move to the backlog and lose their sprint.</> : ' They have no tasks.'} This cannot be undone.
+                </p>
+              )}
+              <div className="confirm-actions">
+                <button type="button" autoFocus onClick={() => setDeletingIds(null)}>Cancel</button>
+                <button type="button" className="danger-solid" disabled={!chosen.length} onClick={confirmRemoveSprints}>
+                  {chosen.length ? `Delete ${chosen.length} sprint${chosen.length === 1 ? '' : 's'}` : 'Delete'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
       {mailing && <PlanningSummaryDialog mode="standup" onClose={() => setMailing(false)} />}
 
       {adding && (

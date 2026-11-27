@@ -83,6 +83,7 @@ def create_test_cases_router(db, user, accessible, require_project_role, obj, da
                     'test_steps':raw_steps if sheet_format else cell('test steps'),
                 }
                 metadata={key:value for key,value in metadata.items() if value}
+                metadata['test_source']='Excel import'
                 case=TestCase(project_id=project_id,title=title,priority=priority,kind=kind,status=status,author_id=u.id,import_metadata=metadata)
                 s.add(case);s.flush()
                 s.add(CaseVersion(case_id=case.id,version=1,preconditions=cell('preconditions','pre conditions'),steps=steps,author_id=u.id))
@@ -163,5 +164,41 @@ def create_test_cases_router(db, user, accessible, require_project_role, obj, da
         if parent_id and obj(s,TestFolder,parent_id).project_id!=project_id: raise HTTPException(400,'Parent folder belongs to another project')
         if s.scalar(select(TestFolder).where(TestFolder.project_id==project_id,TestFolder.name==name)): raise HTTPException(409,'Folder name already exists')
         x=TestFolder(project_id=project_id,parent_id=parent_id,name=name);s.add(x);s.flush();audit(s,u.id,'create','folder',x.id,project_id,after=data(x));s.commit();return data(x)
+
+    class FolderEdit(BaseModel): name:Optional[str]=Field(default=None,min_length=1,max_length=120); parent_id:Optional[int]=None; set_parent:bool=False
+    @router.put('/api/folders/{id}')
+    def edit_folder(id:int,b:FolderEdit,s:Session=Depends(db),u:User=Depends(user)):
+        x=obj(s,TestFolder,id);accessible(s,u,x.project_id);require_project_role(s,u,x.project_id,('admin','lead','tester'));before=data(x)
+        if b.name is not None:
+            name=b.name.strip()
+            if not name: raise HTTPException(400,'Suite name is required')
+            if name!=x.name and s.scalar(select(TestFolder).where(TestFolder.project_id==x.project_id,TestFolder.name==name)): raise HTTPException(409,'Folder name already exists')
+            x.name=name
+        if b.set_parent:
+            if b.parent_id is not None:
+                parent=obj(s,TestFolder,b.parent_id)
+                if parent.project_id!=x.project_id: raise HTTPException(400,'Parent folder belongs to another project')
+                walk=parent
+                while walk is not None:
+                    if walk.id==x.id: raise HTTPException(400,'A suite cannot be moved inside itself')
+                    walk=s.get(TestFolder,walk.parent_id) if walk.parent_id else None
+            x.parent_id=b.parent_id
+        audit(s,u.id,'update','folder',id,x.project_id,before,data(x));s.commit();return data(x)
+    @router.delete('/api/folders/{id}')
+    def delete_folder(id:int,s:Session=Depends(db),u:User=Depends(user)):
+        """Deleting a suite keeps its test cases and sub-suites: they move up to the suite's parent."""
+        x=obj(s,TestFolder,id);accessible(s,u,x.project_id);require_project_role(s,u,x.project_id,('admin','lead','tester'))
+        for child in s.scalars(select(TestFolder).where(TestFolder.parent_id==id)).all(): child.parent_id=x.parent_id
+        for case in s.scalars(select(TestCase).where(TestCase.folder_id==id)).all(): case.folder_id=x.parent_id
+        audit(s,u.id,'delete','folder',id,x.project_id,before=data(x));s.delete(x);s.commit();return {'ok':True}
+    class MoveCases(BaseModel): case_ids:list[int]=Field(min_length=1,max_length=1000); folder_id:Optional[int]=None
+    @router.post('/api/cases/move')
+    def move_cases(project_id:int,b:MoveCases,s:Session=Depends(db),u:User=Depends(user)):
+        accessible(s,u,project_id);require_project_role(s,u,project_id,('admin','lead','tester'))
+        if b.folder_id is not None and obj(s,TestFolder,b.folder_id).project_id!=project_id: raise HTTPException(400,'Folder belongs to another project')
+        rows=s.scalars(select(TestCase).where(TestCase.project_id==project_id,TestCase.id.in_(b.case_ids))).all()
+        if len(rows)!=len(set(b.case_ids)): raise HTTPException(400,'One or more cases do not belong to this project')
+        for case in rows: case.folder_id=b.folder_id;audit(s,u.id,'move','test_case',case.id,project_id,after={'folder_id':b.folder_id})
+        s.commit();return {'moved':len(rows)}
 
     return router

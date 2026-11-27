@@ -10,7 +10,7 @@ import {
   touchTask
 } from './scrum'
 import { initScrum, persistScrum } from './scrumStore'
-import { fetchTracker, pushItem, reconcileTracker } from './trackerSync'
+import { createItem, fetchTracker, pushItem, reconcileTracker, trackerSignature } from './trackerSync'
 
 const ScrumContext = createContext(null)
 const NO_FEATURES = []
@@ -95,6 +95,21 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
       const { trackerSprints, itemsBySprint } = await fetchTracker()
       const plan = reconcileTracker(latest.current.people, latest.current.sprints, trackerSprints, itemsBySprint)
       await Promise.all(plan.pushes.map((push) => pushItem(push.itemId, push.body).catch(() => {})))
+      // Tasks added on the board get their tracker row; tag them so they are not created twice.
+      const created = new Map()
+      for (const c of plan.creates || []) {
+        try {
+          const row = await createItem(c.sprintId, c.body)
+          created.set(c.taskId, { trackerId: `ri_${row.id}`, title: `${row.item_id} · ${c.fields.title}`, trackerBase: trackerSignature(c.fields) })
+        } catch {
+          /* tried again on the next sync */
+        }
+      }
+      if (created.size) {
+        const tag = (list) => list.map((p) => ({ ...p, tasks: p.tasks.map((t) => (created.has(t.id) ? { ...t, ...created.get(t.id) } : t)) }))
+        if (plan.changed) plan.people = tag(plan.people)
+        else setPeople(tag)
+      }
       if (plan.changed) {
         setSprints(plan.sprints)
         setPeople(plan.people)

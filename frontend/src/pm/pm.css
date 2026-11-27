@@ -3408,7 +3408,7 @@
 .pm-root .resource-tracker .resource-task-cell { font-size: 12px; }
 
 /* Planning toolbar: every control shares one baseline and a 36px control height */
-.pm-root .plan-controls { flex-wrap: nowrap; align-items: flex-end; gap: 12px; }
+.pm-root .plan-controls { flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .pm-root .plan-controls > label, .pm-root .plan-controls .status-filter { display: flex; flex-direction: column; gap: 6px; margin: 0; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--muted); }
 .pm-root .plan-controls .filter-caption { line-height: 16px; font-weight: 500; font-size: 12px; margin: 0; }
 .pm-root .plan-controls select { height: 36px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; margin: 0; }
@@ -3434,3 +3434,179 @@
 .pm-root table.plan-table td select.task-select { height: 36px; margin: 0; }
 .pm-root table.plan-table tbody td, .pm-root table.plan-table tbody th { height: 52px; }
 .pm-root table.plan-table td.row-actions { vertical-align: middle; }
+
+/* Scrum tab: sprint picker, sprint details and board filters share one row. */
+.pm-root .scrum-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; margin-bottom: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
+.pm-root .scrum-toolbar > .sprint-bar, .pm-root .scrum-toolbar > .sprint-detail, .pm-root .scrum-toolbar > .board-controls { display: contents; }
+.pm-root .scrum-toolbar .sprint-bar > .filter-caption { align-self: flex-end; height: 36px; display: inline-flex; align-items: center; }
+.pm-root .scrum-toolbar .sprint-detail .sprint-meta { margin-left: 0; }
+.pm-root .scrum-toolbar .sprint-detail .grow-input { flex: 1 1 140px; max-width: 200px; }
+.pm-root .scrum-toolbar .sprint-detail input, .pm-root .scrum-toolbar .sprint-detail > button { height: 36px; }
+.pm-root .scrum-toolbar .spacer { display: block; flex: 1 1 0; }
+.pm-root .scrum-toolbar button { white-space: nowrap; }
+
+/* Confirmation dialog (delete sprint). */
+.pm-root .confirm-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(8, 10, 18, .6); backdrop-filter: blur(3px); }
+.pm-root .confirm-dialog { width: min(440px, 100%); padding: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 24px 60px rgba(0, 0, 0, .5); }
+.pm-root .confirm-icon { width: 40px; height: 40px; display: grid; place-items: center; margin-bottom: 12px; border-radius: 50%; font-weight: 800; font-size: 20px; color: #f87171; background: rgba(248, 113, 113, .15); }
+.pm-root .confirm-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.pm-root .confirm-dialog p { margin: 0 0 8px; font-size: 14px; line-height: 1.5; }
+.pm-root .confirm-dialog .confirm-warn { padding: 10px 12px; border-radius: 10px; background: rgba(251, 191, 36, .12); border: 1px solid rgba(251, 191, 36, .35); }
+.pm-root .confirm-dialog .confirm-note { color: var(--muted); font-size: 13px; }
+.pm-root .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.pm-root .confirm-actions button.danger-solid { background: #dc2626; border-color: #dc2626; color: #fff; }
+.pm-root .confirm-actions button.danger-solid:hover { background: #b91c1c; }
+.pm-root .sprint-form { display: grid; gap: 12px; margin-top: 12px; }
+.pm-root .sprint-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 500; }
+.pm-root .sprint-form input { height: 36px; margin: 0; }
+.pm-root .sprint-form-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pm-root .sprint-delete-dialog { width: min(560px, 100%); }
+.pm-root .sprint-delete-list { list-style: none; margin: 8px 0 12px; padding: 0; max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.pm-root .sprint-delete-list li + li { border-top: 1px solid var(--line); }
+.pm-root .sprint-delete-list label { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 12px; padding: 9px 12px; cursor: pointer; font-size: 13px; }
+.pm-root .sprint-delete-list input { width: auto; height: auto; margin: 0; }
+.pm-root .sprint-delete-list .muted { font-size: 12px; white-space: nowrap; }
+.pm-root .confirm-actions button:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Scrum toolbar: everything on one row, compacted; scrolls sideways on narrow screens instead of wrapping. */
+.pm-root .scrum-toolbar { flex-wrap: nowrap; align-items: flex-end; gap: 8px; padding: 10px 12px; overflow-x: auto; }
+.pm-root .scrum-toolbar > * { flex: none; }
+.pm-root .scrum-toolbar .sprint-bar > .filter-caption { display: none; }
+.pm-root .scrum-toolbar .sprint-bar .chips, .pm-root .scrum-toolbar .sprint-bar > div { flex: none; }
+.pm-root .scrum-toolbar .sprint-detail .sprint-meta { display: none; }
+.pm-root .scrum-toolbar .sprint-detail .grow-input { flex: 0 1 140px; min-width: 110px; max-width: 150px; }
+.pm-root .scrum-toolbar .board-controls .grow-input { flex: 0 1 130px; min-width: 100px; max-width: 140px; }
+.pm-root .scrum-toolbar input[type="date"] { width: 124px !important; padding-left: 8px; padding-right: 6px; }
+.pm-root .scrum-toolbar .chip { padding-left: 8px; padding-right: 8px; }
+.pm-root .scrum-toolbar button { padding-left: 10px; padding-right: 10px; }
+.pm-root .scrum-toolbar .spacer { flex: 1 0 0; min-width: 0; }
+.pm-root .scrum-toolbar .sprint-bar > *, .pm-root .scrum-toolbar .sprint-detail > *, .pm-root .scrum-toolbar .board-controls > * { flex-shrink: 0; margin-bottom: 0; }
+.pm-root .scrum-toolbar .sprint-detail > .grow-input, .pm-root .scrum-toolbar .board-controls > .grow-input { flex-shrink: 1; }
+.pm-root .scrum-toolbar .sprint-bar > .spacer, .pm-root .scrum-toolbar .board-controls > .spacer { display: block; flex: 1 0 8px; }
+.pm-root .sprint-delete-picker { margin: 10px 0 12px; }
+.pm-root .sprint-delete-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 12px; text-align: left; }
+.pm-root .sprint-delete-picker .sprint-delete-list { margin: 6px 0 0; }
+.pm-root .scrum-toolbar .sprint-info { display: inline-flex; align-items: center; gap: 10px; height: 36px; white-space: nowrap; font-size: 13px; }
+.pm-root .scrum-toolbar .sprint-info .link { background: none; border: 0; padding: 0; height: auto; font-size: 12px; text-decoration: underline; cursor: pointer; }
+.pm-root .co-assign { position: relative; margin-top: 4px; font-size: 11px; font-weight: 500; }
+.pm-root .co-assign summary { cursor: pointer; color: var(--accent, #10b981); list-style: none; }
+.pm-root .co-assign summary::-webkit-details-marker { display: none; }
+.pm-root .co-assign ul { position: absolute; z-index: 15; left: 0; top: 100%; min-width: 170px; max-height: 220px; overflow: auto; margin: 4px 0 0; padding: 6px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+.pm-root .co-assign li label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; font-size: 12.5px; color: var(--ink); cursor: pointer; white-space: nowrap; }
+.pm-root .co-assign li input { width: auto; height: auto; margin: 0; }
+.pm-root .co-assign-wrap { display: grid; gap: 4px; margin-top: 6px; }
+.pm-root .co-assign-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.pm-root .co-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--ink); background: rgba(16,185,129,.16); border: 1px solid rgba(16,185,129,.4); }
+.pm-root .co-chip button { width: 16px; height: 16px; padding: 0; line-height: 1; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.pm-root .co-chip button:hover { color: #f87171; }
+.pm-root .co-assign { margin: 0; }
+.pm-root .co-assign summary { display: inline-flex; align-items: center; padding: 4px 10px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink); background: transparent; border: 1px dashed var(--line); border-radius: 8px; cursor: pointer; }
+.pm-root .co-assign summary:hover, .pm-root .co-assign[open] summary { border-color: var(--accent, #10b981); color: var(--accent, #10b981); }
+.pm-root .co-assign-head { padding: 4px 6px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.pm-root .co-assign ul { position: fixed; z-index: 1000; margin: 0; min-width: 190px; }
+.pm-root .co-add { padding: 4px 10px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink); background: transparent; border: 1px dashed var(--line); border-radius: 8px; cursor: pointer; justify-self: start; }
+.pm-root .co-add:hover, .pm-root .co-add[aria-expanded="true"] { border-color: var(--accent, #10b981); color: var(--accent, #10b981); }
+.pm-root .co-pop { position: fixed; z-index: 2000; min-width: 190px; max-height: 260px; overflow: auto; margin: 0; padding: 6px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+.pm-root .co-pop li label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; font-size: 13px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--ink); cursor: pointer; white-space: nowrap; }
+.pm-root .co-pop li input { width: auto; height: auto; margin: 0; }
+/* One compact Person field: all people on the task in a single line, like a select. */
+.pm-root .person-multi { min-width: 180px; }
+.pm-root .person-multi-field { width: 100%; min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px; text-align: left; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--ink); background: #0f1115; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.pm-root .person-multi-field:hover, .pm-root .person-multi-field[aria-expanded="true"] { border-color: var(--accent, #10b981); }
+.pm-root .person-multi-names { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.pm-root .person-multi .co-chip { padding: 1px 8px; font-size: 12px; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.pm-root .person-multi .co-chip.owner { background: rgba(16,185,129,.28); }
+
+.pm-root select.pill.closed, .pm-root span.pill.closed{ background: #232831; color: #aab3c2; }
+.pm-root .date-filter{ display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pm-root .date-filter input[type=date]{ width: 140px; }
+.pm-root input.cell-date{ width: 128px; font-size: 12px; }
+
+.pm-root .td-history{ list-style: none; margin: 10px 0 0; padding: 0; max-height: 320px; overflow: auto; display: grid; gap: 8px; }
+.pm-root .td-history li{ display: grid; gap: 2px; padding: 8px 10px; border-left: 3px solid #3b4252; background: rgba(255,255,255,.03); border-radius: 4px; font-size: 12px; }
+.pm-root .td-history time{ color: #8a93a3; font-size: 11px; }
+.pm-root .td-history span{ color: #c9d1de; overflow-wrap: anywhere; }
+
+/* Planning toolbar: one compact row, like the Scrum page's. */
+.pm-root .plan-controls.scrum-toolbar { flex-wrap: nowrap; align-items: center; gap: 8px; overflow-x: auto; }
+.pm-root .plan-controls.scrum-toolbar > *, .pm-root .plan-controls.scrum-toolbar .plan-tools { flex: none; }
+.pm-root .plan-controls.scrum-toolbar > label, .pm-root .plan-controls.scrum-toolbar .date-filter > label { flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
+.pm-root .plan-controls.scrum-toolbar .plan-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
+.pm-root .plan-controls.scrum-toolbar .plan-tools .resource-checkbox { display: none; }
+.pm-root .plan-controls.scrum-toolbar .date-filter { flex-wrap: nowrap; }
+.pm-root .plan-controls.scrum-toolbar .date-filter input[type=date] { width: 128px; height: 36px; }
+.pm-root .plan-controls.scrum-toolbar .plan-scope { margin-left: 4px; }
+.pm-root .plan-controls.scrum-toolbar .spacer { flex: 1 0 0; min-width: 0; }
+.pm-root .plan-filters.scrum-toolbar { align-items: center; margin-top: -6px; }
+.pm-root .plan-filters > label, .pm-root .plan-filters .date-filter > label { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; margin: 0; font-size: 12px; color: var(--muted); }
+.pm-root .plan-filters select, .pm-root .plan-filters input[type=date] { height: 36px; }
+
+.pm-root .filter-dialog{ width: min(720px, 100%); }
+.pm-root .filter-dialog .modal-body{ min-height: 260px; display: grid; gap: 12px; align-content: start; }
+.pm-root .rule-add{ position: relative; }
+.pm-root .rule-add-btn{ width: 100%; display: flex; justify-content: space-between; align-items: center; height: 40px; text-align: left; }
+.pm-root .rule-menu{ position: absolute; z-index: 20; left: 0; right: 0; top: 44px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-sm, 0 8px 24px rgba(0,0,0,.4)); padding: 8px; }
+.pm-root .rule-menu input{ width: 100%; height: 36px; box-sizing: border-box; margin-bottom: 6px; }
+.pm-root .rule-menu ul{ list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+.pm-root .rule-menu li button{ width: 100%; text-align: left; background: none; border: 0; padding: 8px 10px; border-radius: 6px; }
+.pm-root .rule-menu li button:hover{ background: rgba(255,255,255,.07); }
+.pm-root .rule-none{ padding: 8px 10px; }
+.pm-root .rule-list{ list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pm-root .rule-row{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pm-root .rule-row select, .pm-root .rule-row input{ height: 36px; box-sizing: border-box; }
+.pm-root .rule-row input{ flex: 1 1 160px; min-width: 120px; }
+.pm-root .rule-join{ width: 76px; font-weight: 600; }
+.pm-root .rule-join.first{ display: inline-flex; align-items: center; color: var(--muted); font-weight: 500; }
+.pm-root .rule-field{ min-width: 96px; }
+/* Create Filter: a small floating window with small type; every rule on one line. */
+.pm-root .modal-backdrop:has(.filter-dialog){ display: flex; align-items: flex-start; justify-content: center; padding: 90px 16px 16px; }
+.pm-root .filter-dialog{ width: min(540px, 100%); height: auto; max-height: 70vh; min-height: 0; border-radius: 10px; font-size: 12px; box-shadow: 0 18px 48px rgba(0,0,0,.55); display: flex; flex-direction: column; }
+.pm-root .filter-dialog h2{ font-size: 14px; margin: 0; }
+.pm-root .filter-dialog .modal-head, .pm-root .filter-dialog .modal-foot{ padding: 10px 14px; }
+.pm-root .filter-dialog .modal-body{ min-height: 0; overflow: auto; padding: 12px 14px; gap: 10px; }
+.pm-root .filter-dialog .close{ width: 26px; height: 26px; min-height: 0; padding: 0; font-size: 12px; }
+.pm-root .filter-dialog select, .pm-root .filter-dialog input, .pm-root .filter-dialog button{ font-size: 12px; }
+.pm-root .filter-dialog .rule-add-btn{ height: 32px; padding: 0 10px; }
+.pm-root .filter-dialog .rule-row{ flex-wrap: nowrap; gap: 6px; }
+.pm-root .filter-dialog .rule-row select, .pm-root .filter-dialog .rule-row input{ width: auto; height: 30px; padding: 0 6px; min-width: 0; }
+.pm-root .filter-dialog .rule-row select:not(.rule-join){ flex: 1 1 0; }
+.pm-root .filter-dialog .rule-row input{ flex: 1 1 0; }
+.pm-root .filter-dialog .rule-join{ flex: none; width: 58px; }
+.pm-root .filter-dialog .rule-join.first{ width: 58px; }
+.pm-root .filter-dialog .rule-field{ flex: none; min-width: 0; width: 86px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-root .filter-dialog .rule-row > button.danger{ flex: none; width: 26px; height: 26px; min-height: 0; padding: 0; }
+.pm-root .filter-dialog .modal-foot button{ height: 30px; padding: 0 12px; min-height: 0; }
+
+/* Spent Time: three cards — load, pivot, filters — and a big daily timetable. */
+.pm-root .st-card{ display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 12px 14px; margin-bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.pm-root .st-card label{ display: grid; gap: 3px; font-size: 11px; color: var(--muted); margin: 0; }
+.pm-root .st-card select, .pm-root .st-card input{ height: 34px; font-size: 13px; color: var(--ink); padding-top: 0; padding-bottom: 0; }
+.pm-root .st-card input[type=date]{ width: 140px; }
+.pm-root .st-card select{ width: auto; min-width: 90px; }
+.pm-root .st-card > button{ height: 34px; padding-top: 0; padding-bottom: 0; white-space: nowrap; }
+.pm-root .st-card .st-check{ display: flex; align-items: center; gap: 6px; height: 34px; flex-direction: row; font-size: 12px; }
+.pm-root .st-card .st-check input{ width: auto; height: auto; }
+.pm-root .st-hint{ font-size: 11px; align-self: center; }
+.pm-root .st-filters{ align-items: flex-start; }
+.pm-root .st-block{ display: grid; gap: 8px; align-content: start; }
+.pm-root .st-block-head{ display: flex; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--muted); }
+.pm-root .st-people{ flex: 2 1 380px; }
+.pm-root .st-dates{ flex: 0 1 330px; }
+.pm-root .st-find{ flex: 1 1 200px; }
+.pm-root .st-find input{ width: 100%; }
+.pm-root .st-range{ display: flex; align-items: center; gap: 6px; }
+.pm-root .st-chips{ display: flex; flex-wrap: wrap; gap: 6px; }
+.pm-root .st-chip{ height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; background: rgba(255,255,255,.05); border: 1px solid var(--line); color: var(--muted); }
+.pm-root .st-chip.on{ background: rgba(16,185,129,.16); border-color: rgba(16,185,129,.5); color: #7ee2b8; }
+.pm-root .modal:has(.timetable){ width: min(98vw, 1700px); max-width: none; height: 92vh; }
+.pm-root th .drill{ margin-left: 4px; padding: 0 4px; min-height: 0; height: 18px; font-size: 11px; line-height: 1; border-radius: 4px; background: rgba(16,185,129,.16); color: #7ee2b8; border: 1px solid rgba(16,185,129,.4); }
+
+/* Spent Time: everything in one row. */
+.pm-root .st-card.st-one{ flex-wrap: nowrap; gap: 8px; overflow-x: auto; align-items: flex-end; }
+.pm-root .st-card.st-one > *{ flex: none; }
+.pm-root .st-card.st-one .st-spacer{ flex: 1 0 0; min-width: 0; }
+.pm-root .st-card.st-one .st-search{ flex: 0 1 160px; min-width: 110px; }
+.pm-root .st-card.st-one .st-search input{ width: 100%; }
+.pm-root .st-card.st-one input[type=date]{ width: 128px; padding-left: 8px; padding-right: 6px; }
+.pm-root .st-presets{ display: flex; gap: 6px; height: 34px; align-items: center; }
+.pm-root .st-card.st-one .st-field{ display: grid; gap: 3px; font-size: 11px; color: var(--muted); }

@@ -11,6 +11,7 @@ import { XLSX } from '../lib/xlsxStyle'
 import { entryHours, sprintLabel, hours as toHours } from '../lib/scrum'
 import { useScrum } from '../lib/scrumState'
 
+const NO_MEMBER = '__none__'
 const emptyFilters = { members: new Set(), from: '', to: '', query: '' }
 const pad = (n) => String(n).padStart(2, '0')
 const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -180,6 +181,23 @@ export default function SpentTime({ sharedSprint = '', onSharedSprint }) {
     XLSX.writeFile(wb, type === 'csv' ? `${base}.csv` : `${base}.xlsx`)
   }
 
+  const allMembers = !filters.members.size
+  const toggleMember = (m) =>
+    setFilters((f) => {
+      const base = f.members.size ? new Set(f.members) : new Set(facets.members)
+      base.delete(NO_MEMBER)
+      base.has(m) ? base.delete(m) : base.add(m)
+      return { ...f, members: base.size === facets.members.length ? new Set() : base }
+    })
+  // This month / last month load that whole month, so they also move the loaded range.
+  const preset = (offset) => {
+    const d = new Date()
+    const first = new Date(d.getFullYear(), d.getMonth() + offset, 1)
+    const last = offset === 0 ? d : new Date(d.getFullYear(), d.getMonth(), 0)
+    setSprintSel('')
+    setRange({ from: isoDate(first), to: isoDate(last) })
+  }
+
   const totalHours = filtered.reduce((a, e) => a + e.hours, 0)
   const canOpenTasks = (rowField === 'task' || rowField === 'taskFull')
 
@@ -205,7 +223,7 @@ export default function SpentTime({ sharedSprint = '', onSharedSprint }) {
 
       {error && <p className="error">{error}</p>}
 
-      <section className="st-bar" aria-label="Spent time filters and pivot">
+      <section className="st-card st-one" aria-label="Spent time filters and pivot">
         <label>
           Sprint
           <select value={sprintSel} onChange={(e) => chooseSprint(e.target.value)}>
@@ -225,6 +243,10 @@ export default function SpentTime({ sharedSprint = '', onSharedSprint }) {
           To
           <input type="date" value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
         </label>
+        <div className="st-presets">
+          <button type="button" className="st-chip" onClick={() => preset(0)}>This month</button>
+          <button type="button" className="st-chip" onClick={() => preset(-1)}>Last month</button>
+        </div>
         <button
           type="button"
           className="primary"
@@ -234,7 +256,6 @@ export default function SpentTime({ sharedSprint = '', onSharedSprint }) {
         >
           ↻ {reloading ? 'Loading…' : 'Reload'}
         </button>
-        <span className="st-sep" aria-hidden="true" />
         <label>
           Rows
           <select value={rowField} onChange={(e) => setRowField(e.target.value)}>
@@ -271,42 +292,22 @@ export default function SpentTime({ sharedSprint = '', onSharedSprint }) {
             h:mm
           </label>
         )}
-        <span className="st-sep" aria-hidden="true" />
         <div className="st-field">
           <span>Members</span>
           <details className="st-members">
             <summary>
               {filters.members.size && filters.members.size < facets.members.length
-                ? `${filters.members.size} of ${facets.members.length}`
+                ? `${filters.members.has(NO_MEMBER) ? 0 : filters.members.size} of ${facets.members.length}`
                 : 'All'}{' '}
               ▾
             </summary>
             <div className="st-members-panel">
-              <button
-                type="button"
-                className="link"
-                onClick={() =>
-                  setFilters((f) => ({
-                    ...f,
-                    members: f.members.size === facets.members.length ? new Set() : new Set(facets.members)
-                  }))
-                }
-              >
-                {filters.members.size === facets.members.length ? 'Clear' : 'Select all'}
+              <button type="button" className="link" onClick={() => setFilters((f) => ({ ...f, members: allMembers ? new Set([NO_MEMBER]) : new Set() }))}>
+                {allMembers ? 'none' : 'all'}
               </button>
               {facets.members.map((m) => (
                 <label key={m} className="st-member">
-                  <input
-                    type="checkbox"
-                    checked={!filters.members.size || filters.members.has(m)}
-                    onChange={() =>
-                      setFilters((f) => {
-                        const base = f.members.size ? new Set(f.members) : new Set(facets.members)
-                        base.has(m) ? base.delete(m) : base.add(m)
-                        return { ...f, members: base.size === facets.members.length ? new Set() : base }
-                      })
-                    }
-                  />
+                  <input type="checkbox" checked={!filters.members.size || filters.members.has(m)} onChange={() => toggleMember(m)} />
                   {m}
                 </label>
               ))}
@@ -318,7 +319,7 @@ export default function SpentTime({ sharedSprint = '', onSharedSprint }) {
           <input
             type="search"
             value={filters.query}
-            placeholder="search…"
+            placeholder="task / note"
             onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
           />
         </label>
@@ -327,20 +328,16 @@ export default function SpentTime({ sharedSprint = '', onSharedSprint }) {
           type="button"
           className="primary"
           disabled={!selectedMembers.length}
-          title={
-            selectedMembers.length === 1
-              ? `Day-by-day timetable for ${selectedMembers[0]}`
-              : 'Day-by-day timetable — opens on the first selected member'
-          }
+          title={selectedMembers.length === 1 ? `Day-by-day timetable for ${selectedMembers[0]}` : 'Day-by-day timetable — opens on the first selected member'}
           onClick={() => setDetailMember(selectedMembers[0])}
         >
-          Details
+          More details
         </button>
         <button type="button" onClick={() => exportPivot('csv')}>
-          CSV
+          Export CSV
         </button>
         <button type="button" onClick={() => exportPivot('xlsx')}>
-          XLSX
+          Export XLSX
         </button>
       </section>
 

@@ -1,6 +1,25 @@
 import { bugTrend } from './bugTrend'
 import { formatDay, isCurrentSprint, sprintLabel, sprintRange, spentHours, todayISO } from './scrum'
 
+// Public address of the app, set by whoever builds a summary; task links in the
+// email open the task in the tracker (tracker-linked tasks) or the Scrum board.
+let linkBase = ''
+const taskUrl = (t) => {
+  if (!linkBase) return ''
+  const m = /^ri_(\d+)$/.exec(t.trackerId || '')
+  return m ? `${linkBase}/?task=${m[1]}` : `${linkBase}/?tab=scrum`
+}
+const titleText = (t) => {
+  const title = t.title.trim() || 'untitled'
+  const url = taskUrl(t)
+  return url ? `${title} <${url}>` : title
+}
+const titleHtml = (t) => {
+  const title = esc(t.title.trim() || 'untitled')
+  const url = taskUrl(t)
+  return url ? `<a href="${esc(url)}" style="color:#0f766e;text-decoration:none">${title}</a>` : title
+}
+
 /** Longest mailto: link most mail apps accept; the body is cut to fit. */
 export const MAILTO_LIMIT = 1800
 
@@ -58,7 +77,8 @@ function byPerson(people, sprintId, keep = () => true) {
     .filter((group) => group.tasks.length)
 }
 
-export function planningSummary({ people, previous, next, sprints, signature = '', date = todayISO() }) {
+export function planningSummary({ people, previous, next, sprints, signature = '', date = todayISO(), baseUrl = '' }) {
+  linkBase = String(baseUrl || '').replace(/\/+$/, '')
   const label = (s) => (s ? sprintLabel(s, sprints.indexOf(s)) : '')
   const prevName = label(previous)
   const nextName = label(next)
@@ -96,7 +116,7 @@ export function planningSummary({ people, previous, next, sprints, signature = '
       for (const g of done) {
         for (const t of g.tasks) {
           const h = hoursText(spentHours(t))
-          lines.push(`  [x] ${t.title.trim() || 'untitled'} (${g.person.name.trim() || 'unassigned'})${h ? ` — ${h}` : ''}`)
+          lines.push(`  [x] ${titleText(t)} (${g.person.name.trim() || 'unassigned'})${h ? ` — ${h}` : ''}`)
         }
       }
       lines.push(`  ${count(done)} task(s) done${doneHours ? `, ${round(doneHours)} h spent` : ''}.`)
@@ -105,7 +125,7 @@ export function planningSummary({ people, previous, next, sprints, signature = '
       lines.push('', `Not finished in ${prevName}:`)
       for (const g of open)
         for (const t of g.tasks)
-          lines.push(`  [ ] ${t.title.trim() || 'untitled'} (${g.person.name.trim() || 'unassigned'}) — ${t.status}`)
+          lines.push(`  [ ] ${titleText(t)} (${g.person.name.trim() || 'unassigned'}) — ${t.status}`)
     }
     lines.push('')
   }
@@ -117,7 +137,7 @@ export function planningSummary({ people, previous, next, sprints, signature = '
         lines.push(`  ${g.person.name.trim() || 'Unassigned'} (${round(personHours)} h):`)
         for (const t of g.tasks) {
           const h = hoursText(t.estimate)
-          lines.push(`    - ${t.title.trim() || 'untitled'}${h ? ` — ${h}` : ''}`)
+          lines.push(`    - ${titleText(t)}${h ? ` — ${h}` : ''}`)
         }
       }
       lines.push(`  ${count(planned)} task(s) planned${plannedHours ? `, ${round(plannedHours)} h estimated` : ''}.`)
@@ -156,7 +176,7 @@ export function planningSummary({ people, previous, next, sprints, signature = '
       for (const g of done)
         for (const t of g.tasks) {
           const h = hoursText(spentHours(t))
-          html += li(`✅ ${esc(t.title.trim() || 'untitled')} ${muted(`(${g.person.name.trim() || 'unassigned'})`)}${h ? ` ${muted('· ' + h)}` : ''}`)
+          html += li(`✅ ${titleHtml(t)} ${muted(`(${g.person.name.trim() || 'unassigned'})`)}${h ? ` ${muted('· ' + h)}` : ''}`)
         }
       html += '</ul>'
       html += `<p style="margin:4px 0">${muted(`${count(done)} task(s) done${doneHours ? `, ${round(doneHours)} h spent` : ''}.`)}</p>`
@@ -165,7 +185,7 @@ export function planningSummary({ people, previous, next, sprints, signature = '
       html += `<p>Not finished in <b>${esc(prevName)}</b>:</p><ul style="padding-left:20px;margin:6px 0">`
       for (const g of open)
         for (const t of g.tasks)
-          html += li(`⬜ ${esc(t.title.trim() || 'untitled')} ${muted(`(${g.person.name.trim() || 'unassigned'}) · ${t.status}`)}`)
+          html += li(`⬜ ${titleHtml(t)} ${muted(`(${g.person.name.trim() || 'unassigned'}) · ${t.status}`)}`)
       html += '</ul>'
     }
   }
@@ -177,7 +197,7 @@ export function planningSummary({ people, previous, next, sprints, signature = '
         html += `<p style="margin:8px 0 2px"><b>${esc(g.person.name.trim() || 'Unassigned')}</b> ${muted(`(${round(personHours)} h)`)}</p><ul style="padding-left:20px;margin:2px 0">`
         for (const t of g.tasks) {
           const h = hoursText(t.estimate)
-          html += li(`${esc(t.title.trim() || 'untitled')}${h ? ` ${muted('· ' + h)}` : ''}`)
+          html += li(`${titleHtml(t)}${h ? ` ${muted('· ' + h)}` : ''}`)
         }
         html += '</ul>'
       }
@@ -225,7 +245,8 @@ export async function copyRich(html, text) {
  * are on with the notes written against them. `sprint` narrows the tasks (null
  * means everything); people with nothing to report are left out.
  */
-export function standupSummary({ people, sprintId = null, sprintName = '', day, signature = '' }) {
+export function standupSummary({ people, sprintId = null, sprintName = '', day, signature = '', baseUrl = '' }) {
+  linkBase = String(baseUrl || '').replace(/\/+$/, '')
   const inScope = (t) => sprintId === null || t.sprintId === sprintId
   const rows = people
     .map((person) => ({
@@ -254,8 +275,8 @@ export function standupSummary({ people, sprintId = null, sprintName = '', day, 
       html += '<ul style="padding-left:20px;margin:4px 0">'
       for (const t of tasks) {
         const detail = t.notes.trim()
-        lines.push(`  - [${t.status}] ${t.title.trim() || 'untitled'}${detail ? ` — ${detail.replace(/\n/g, ' ')}` : ''}`)
-        html += `<li style="margin:2px 0">${esc(t.title.trim() || 'untitled')} <span style="color:#6b7280">· ${esc(t.status)}</span>${detail ? `<br/><span style="color:#374151">${esc(detail).replace(/\n/g, '<br/>')}</span>` : ''}</li>`
+        lines.push(`  - [${t.status}] ${titleText(t)}${detail ? ` — ${detail.replace(/\n/g, ' ')}` : ''}`)
+        html += `<li style="margin:2px 0">${titleHtml(t)} <span style="color:#6b7280">· ${esc(t.status)}</span>${detail ? `<br/><span style="color:#374151">${esc(detail).replace(/\n/g, '<br/>')}</span>` : ''}</li>`
       }
       html += '</ul>'
     }
@@ -269,8 +290,8 @@ export function standupSummary({ people, sprintId = null, sprintName = '', day, 
     html += `<p style="margin:18px 0 2px"><b>Done${esc(label)}</b> <span style="color:#6b7280">(${done.length})</span></p><ul style="padding-left:20px;margin:4px 0">`
     for (const { person, t } of done) {
       const title = t.title.trim() || 'untitled'
-      lines.push(`  - ${title} (${name(person)})`)
-      html += `<li style="margin:2px 0">${esc(title)} <span style="color:#6b7280">(${esc(name(person))})</span></li>`
+      lines.push(`  - ${titleText(t)} (${name(person)})`)
+      html += `<li style="margin:2px 0">${titleHtml(t)} <span style="color:#6b7280">(${esc(name(person))})</span></li>`
     }
     html += '</ul>'
     lines.push('')

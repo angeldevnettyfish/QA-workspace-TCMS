@@ -1,7 +1,14 @@
 import os
 from collections.abc import Mapping
+from dotenv import load_dotenv
 
 from sqlalchemy.engine import URL
+
+_base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _candidate in (os.path.join(_base_dir, '..', '.env'), os.path.join(_base_dir, '.env')):
+    if os.path.isfile(_candidate):
+        load_dotenv(_candidate)
+        break
 
 
 def database_url(environ: Mapping[str, str] | None = None) -> str:
