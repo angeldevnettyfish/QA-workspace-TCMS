@@ -16,10 +16,10 @@ from email.message import EmailMessage
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .models import ResourceSprint, ResourceItem, ResourceImport, ResourceTimeEntry, ResourceEmailSettings, ResourceScrumBoard
@@ -234,11 +234,16 @@ def process_due_resource_email(session_factory, now_local=None):
             session.commit()
 
 
+from .board_merge import BoardConflict, merge_board
+
+
 class ScrumBoardIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
     people: list[dict] = Field(default_factory=list, max_length=500)
     sprints: list[dict] = Field(default_factory=list, max_length=500)
     settings: dict = Field(default_factory=dict)
+    base: dict | None = None
+    revision: int | None = Field(default=None, ge=0)
 
 
 class RoadmapIn(BaseModel):
@@ -462,20 +467,45 @@ def create_resource_router(db, user, elevated, obj, data, audit):
     @router.get('/scrum')
     def get_scrum_board(s:Session=Depends(db), u=Depends(manager)):
         row = s.get(ResourceScrumBoard, 1)
-        return row.data if row and row.data else {'people':[], 'sprints':[], 'settings':{}}
+        payload = row.data if row and row.data else {'people':[], 'sprints':[], 'settings':{}}
+        return {**payload, '_revision': row.revision if row else 0}
 
     @router.put('/scrum')
     def save_scrum_board(body:ScrumBoardIn, s:Session=Depends(db), u=Depends(manager)):
-        payload = body.model_dump()
-        if len(json.dumps(payload)) > 8_000_000:
+        if body.revision is None or body.base is None:
+            raise HTTPException(409, 'This browser is using an old save protocol. Refresh the page before editing.')
+        payload = {'people': body.people, 'sprints': body.sprints}
+        if len(json.dumps(body.model_dump())) > 16_000_000:
             raise HTTPException(413, 'Scrum board is too large')
-        row = s.get(ResourceScrumBoard, 1)
+        row = s.scalar(select(ResourceScrumBoard).where(ResourceScrumBoard.id == 1).with_for_update())
+        current = row.data if row else {'people': [], 'sprints': []}
+        revision = row.revision if row else 0
+        if body.revision > revision:
+            raise HTTPException(409, 'Board version changed unexpectedly. Reload the board.')
+        try:
+            merged = merge_board(body.base, payload, current)
+        except BoardConflict as exc:
+            raise HTTPException(409, {'message': 'Another user changed the same field. Your changes are kept locally; reload and review before saving.', 'field': str(exc)}) from None
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise HTTPException(422, 'Invalid board data or duplicate IDs') from None
+        if len(json.dumps(merged)) > 8_000_000:
+            raise HTTPException(413, 'Scrum board is too large')
         if row is None:
-            s.add(ResourceScrumBoard(id=1, data=payload))
+            s.add(ResourceScrumBoard(id=1, data=merged, revision=1))
         else:
-            row.data = payload
-        s.commit()
-        return {'ok': True}
+            # CAS also protects databases where SELECT FOR UPDATE is unavailable.
+            changed = s.execute(update(ResourceScrumBoard).where(
+                ResourceScrumBoard.id == 1, ResourceScrumBoard.revision == revision
+            ).values(data=merged, revision=revision+1))
+            if changed.rowcount != 1:
+                s.rollback()
+                raise HTTPException(409, 'Board changed during save; retry after loading the latest version.')
+        try:
+            s.commit()
+        except IntegrityError:
+            s.rollback()
+            raise HTTPException(409, 'Board was created by another user; reload before saving.') from None
+        return {**merged, '_revision': revision+1}
 
     @router.get('/public-url')
     def public_url(u=Depends(manager)):
@@ -704,9 +734,14 @@ def create_resource_router(db, user, elevated, obj, data, audit):
         return [data(row) for row in s.scalars(query.order_by(ResourceItem.id))]
 
     @router.post('/sprints/{sprint_id}/items')
-    def create_item(sprint_id:int, body:ItemIn, s:Session=Depends(db), u=Depends(manager)):
+    def create_item(sprint_id:int, body:ItemIn, s:Session=Depends(db), u=Depends(manager), x_board_task_id:str|None=Header(default=None, max_length=200)):
         obj(s,ResourceSprint,sprint_id)
-        item = ResourceItem(sprint_id=sprint_id, **body.model_dump())
+        s.scalar(select(ResourceSprint).where(ResourceSprint.id == sprint_id).with_for_update())
+        if x_board_task_id:
+            existing = s.scalar(select(ResourceItem).where(ResourceItem.board_task_id == x_board_task_id))
+            if existing:
+                return data(existing)
+        item = ResourceItem(sprint_id=sprint_id, board_task_id=x_board_task_id, **body.model_dump())
         s.add(item)
         s.flush()
         audit(s,u.id,'create','resource_item',item.id,after=data(item))
@@ -714,8 +749,15 @@ def create_resource_router(db, user, elevated, obj, data, audit):
         return data(item)
 
     @router.put('/items/{item_id}')
-    def update_item(item_id:int, body:ItemIn, s:Session=Depends(db), u=Depends(manager)):
-        item = obj(s,ResourceItem,item_id)
+    def update_item(item_id:int, body:ItemIn, s:Session=Depends(db), u=Depends(manager), x_expected_updated_at:str|None=Header(default=None)):
+        item = locked_item(s,item_id)
+        if x_expected_updated_at:
+            try:
+                expected = datetime.fromisoformat(x_expected_updated_at.replace('Z', '+00:00'))
+            except ValueError:
+                raise HTTPException(422, 'Invalid task version') from None
+            if not item.updated_at or utc(item.updated_at) != utc(expected):
+                raise HTTPException(409, 'Tracker task was changed by another user; refresh before syncing')
         before = data(item)
         for key,value in body.model_dump().items():
             setattr(item,key,value)

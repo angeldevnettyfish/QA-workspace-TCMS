@@ -3381,6 +3381,10 @@
 .pm-root.tab-stats .stats > div { min-width: 84px; padding: 6px 14px; border-radius: 10px; }
 .pm-root.tab-stats .stats > div > span { font-size: 20px; line-height: 1.15; }
 .pm-root.tab-stats .stats > div > small { font-size: 11px; }
+.pm-root.tab-stats .stats > .planning-sprint-dates { min-width: 0; padding: 5px 10px; }
+.pm-root.tab-stats .stats > .planning-sprint-dates > span { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; }
+.pm-root.tab-stats .planning-sprint-dates .ck-flag { flex: none; margin: 0; padding: 1px 5px; font-size: 9px; line-height: 14px; }
+.pm-root.tab-stats .stats > .planning-sprint-dates > small { font-size: 10px; line-height: 14px; }
 .pm-root .board-controls { flex-wrap: nowrap; gap: 8px; }
 .pm-root .board-controls .grow-input { flex: 1 1 90px; min-width: 90px; max-width: 170px; }
 .pm-root .board-controls .chip { padding-left: 8px; padding-right: 8px; gap: 4px; }
@@ -3610,3 +3614,8 @@
 .pm-root .st-card.st-one input[type=date]{ width: 128px; padding-left: 8px; padding-right: 6px; }
 .pm-root .st-presets{ display: flex; gap: 6px; height: 34px; align-items: center; }
 .pm-root .st-card.st-one .st-field{ display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
+
+/* Render the sprint picker outside the horizontally scrolling toolbar. */
+.pm-root.sprint-menu-layer { position: fixed; inset: 0; z-index: 2000; pointer-events: none; }
+.pm-root.sprint-menu-layer .sprint-menu-backdrop { pointer-events: auto; }
+.pm-root .sprint-menu-floating { position: fixed; pointer-events: auto; overscroll-behavior: contain; }

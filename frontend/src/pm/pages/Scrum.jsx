@@ -1,6 +1,8 @@
+import BoardSaveStatus from '../components/BoardSaveStatus'
 import React from 'react'
+import { createPortal } from 'react-dom'
 import TabStats from '../components/TabStats'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   BACKLOG,
   SCRUM_STATUSES,
@@ -34,6 +36,7 @@ import {
   toLocalInput,
   trackedHours,
   sprintLabel,
+  sprintNameFor,
   sprintRange,
   sprintStats,
   todayISO,
@@ -66,13 +69,15 @@ export default function Scrum() {
     setPeople,
     sprints,
     setSprints,
+    saveSprint,
     view,
     setView,
     addPersonCard,
     addTasks,
     day,
     setDay,
-    store
+    store,
+    activeTab
   } = useScrum()
   const [query, setQuery] = useState('')
     const [adding, setAdding] = useState(false)
@@ -96,6 +101,11 @@ export default function Scrum() {
     return () => clearInterval(timer)
   }, [anyRunning])
 
+  const displayPeople = useMemo(() => people
+    .filter((person) => String(person.name || '').trim().toLowerCase() !== 'administrator')
+    .slice()
+    .sort((a, b) => String(a.name || '').trim().localeCompare(String(b.name || '').trim(), 'en', { sensitivity: 'base', numeric: true })), [people])
+
   const statuses = useMemo(() => new Set(view.statuses), [view.statuses])
   const setSprintId = (sprintId) => setView((v) => ({ ...v, sprintId }))
 
@@ -103,11 +113,11 @@ export default function Scrum() {
   // those are about what is on screen, not about how much work there is.
   const inScope = useMemo(
     () =>
-      people.map((p) => ({
+      displayPeople.map((p) => ({
         ...p,
         tasks: view.sprintId === null ? p.tasks : p.tasks.filter((t) => t.sprintId === view.sprintId)
       })),
-    [people, view.sprintId]
+    [displayPeople, view.sprintId]
   )
   const stats = useMemo(() => boardStats(inScope), [inScope])
 
@@ -115,14 +125,14 @@ export default function Scrum() {
   const me = null
 
   const visible = useMemo(() => {
-    const rows = filterBoard(people, {
+    const rows = filterBoard(displayPeople, {
       query,
       statuses,
       hideDone: view.hideDone,
       sprintId: view.sprintId
     })
     return mine && me ? rows.filter(({ person }) => person.id === me.id) : rows
-  }, [people, query, statuses, view.hideDone, view.sprintId, mine, me])
+  }, [displayPeople, query, statuses, view.hideDone, view.sprintId, mine, me])
 
   const selected = sprints.find((s) => s.id === view.sprintId) || null
   const selectedIndex = sprints.findIndex((s) => s.id === view.sprintId)
@@ -154,10 +164,10 @@ export default function Scrum() {
 
   const removePerson = (person) => {
     const label = person.name.trim() || 'this person'
-    if (person.tasks.length && !window.confirm(`Delete ${label} and their ${person.tasks.length} task(s)?`)) {
+    if (!window.confirm(`Remove ${label} from the shared board? Their card and tasks will be hidden. Tracker records and their user account are kept. Add the same person again to restore their card.`)) {
       return
     }
-    setPeople((list) => list.filter((p) => p.id !== person.id))
+    setPeople((list) => list.map((p) => p.id === person.id ? { ...p, deleted: true } : p))
   }
 
   /** A task added while one sprint is in view belongs to that sprint. */
@@ -280,18 +290,26 @@ export default function Scrum() {
 
   /**
    * A new sprint comes pre-filled with the next window — Thursday to the
-   * following Wednesday — and the name that matches its week, so the usual case
+   * following Wednesday — and the name that matches its month, so the usual case
    * needs no typing at all. Everything stays editable.
    */
   // "+ Add sprint" opens a small form for the name and dates before anything is created.
   const [newSprint, setNewSprint] = useState(null)
-  const addSprint = () => setNewSprint(nextSprintWindow(sprints))
-  const createSprint = (e) => {
+  const [sprintSaving, setSprintSaving] = useState(false)
+  const [sprintSaveError, setSprintSaveError] = useState('')
+  const addSprint = () => { setSprintSaveError(''); setNewSprint(nextSprintWindow(sprints)) }
+  const createSprint = async (e) => {
     e.preventDefault()
-    if (!newSprint || !newSprint.name.trim() || (newSprint.start && newSprint.end && newSprint.end < newSprint.start)) return
+    if (sprintSaving || !newSprint || !newSprint.name.trim() || (newSprint.start && newSprint.end && newSprint.end < newSprint.start)) return
     if (newSprint.id) {
-      updateSprint(newSprint.id, { name: newSprint.name.trim(), start: newSprint.start, end: newSprint.end })
-      setNewSprint(null)
+      setSprintSaving(true)
+      setSprintSaveError('')
+      try {
+        await saveSprint(newSprint.id, { name: newSprint.name.trim(), start: newSprint.start, end: newSprint.end })
+        setNewSprint(null)
+      } catch (error) {
+        setSprintSaveError(error.message || 'Could not save sprint dates. Please retry.')
+      } finally { setSprintSaving(false) }
       return
     }
     const sprint = { ...blankSprint(), id: newId('sp'), name: newSprint.name.trim(), start: newSprint.start, end: newSprint.end }
@@ -301,13 +319,11 @@ export default function Scrum() {
   }
   useEffect(() => {
     if (!newSprint) return undefined
-    const onKey = (e) => e.key === 'Escape' && setNewSprint(null)
+    const onKey = (e) => e.key === 'Escape' && !sprintSaving && setNewSprint(null)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [newSprint !== null])
+  }, [newSprint !== null, sprintSaving])
 
-  const updateSprint = (id, patch) =>
-    setSprints((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s)))
 
   /** Deleting a sprint keeps its tasks: they drop back into the backlog. */
   // Delete sprint opens a list of every sprint to tick; the open sprint starts ticked.
@@ -349,34 +365,74 @@ export default function Scrum() {
     }))
 
   const today = todayISO()
-  const backlogCount = useMemo(() => sprintStats(people, BACKLOG), [people])
+  const backlogCount = useMemo(() => sprintStats(displayPeople, BACKLOG), [displayPeople])
   const [sprintMenu, setSprintMenu] = useState(false)
+  const sprintMenuButton = useRef(null)
+  const sprintMenuList = useRef(null)
+  const [sprintMenuPosition, setSprintMenuPosition] = useState(null)
+  useLayoutEffect(() => {
+    if (!sprintMenu) return
+    const position = () => {
+      const rect = sprintMenuButton.current?.getBoundingClientRect()
+      if (!rect) return
+      const below = window.innerHeight - rect.bottom - 14
+      const above = rect.top - 14
+      const opensUp = below < 240 && above > below
+      const width = Math.min(280, window.innerWidth - 16)
+      setSprintMenuPosition({
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+        width,
+        minWidth: 0,
+        maxHeight: Math.max(0, Math.min(340, opensUp ? above : below)),
+        top: opensUp ? 'auto' : rect.bottom + 6,
+        bottom: opensUp ? window.innerHeight - rect.top + 6 : 'auto'
+      })
+    }
+    const onScroll = (event) => {
+      if (!sprintMenuList.current?.contains(event.target)) position()
+    }
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        setSprintMenu(false)
+        sprintMenuButton.current?.focus()
+      }
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [sprintMenu])
   // Newest first; the latest one gets its own chip, the rest live in the list.
   const sortedSprints = useMemo(
     () => [...sprints].sort((a, b) => (b.start || '').localeCompare(a.start || '')),
     [sprints]
   )
-  // The pinned chip is the sprint running today (the newest one if none is).
-  const latestSprint = sortedSprints.find((s) => isCurrentSprint(s)) || sortedSprints[0] || null
-  const allCount = useMemo(() => people.reduce((n, person) => n + person.tasks.length, 0), [people])
-  const menuLabel = useMemo(() => {
-    if (view.sprintId === null) return { text: 'All sprints', active: true }
-    if (view.sprintId === BACKLOG) return { text: 'Backlog', active: true }
-    const chosen = sprints.find((s) => s.id === view.sprintId)
-    if (chosen && chosen.id !== latestSprint?.id) {
-      return {
-        text: sprintLabel(chosen, sprints.indexOf(chosen)),
-        active: true
-      }
-    }
-    return { text: 'All sprints', active: false }
-  }, [view.sprintId, sprints, people, allCount, backlogCount, latestSprint])
+  const currentSprint = sortedSprints.find((s) => isCurrentSprint(s)) || null
+  const latestSprint = currentSprint || sortedSprints[0] || null
+  // The chip follows the selection; All sprints remains the picker label.
+  const pinnedSprint = selected || latestSprint
+  const defaultSprintChosen = useRef(false)
+  useEffect(() => {
+    if (store.loading || activeTab !== 'scrum' || !sprints.length || defaultSprintChosen.current) return
+    defaultSprintChosen.current = true
+    setView((v) => ({ ...v, sprintId: latestSprint?.id ?? null }))
+  }, [store.loading, activeTab, sprints.length, latestSprint?.id, setView])
+  const allCount = useMemo(() => displayPeople.reduce((n, person) => n + person.tasks.length, 0), [displayPeople])
+  const menuLabel = {
+    text: view.sprintId === BACKLOG ? 'Backlog' : 'All sprints',
+    active: view.sprintId === null || view.sprintId === BACKLOG
+  }
   const left = selected ? daysLeft(selected) : null
 
   return (
     <>
       <TabStats id="scrum">
-        {(people.length > 0 || sprints.length > 0) && (
+        {(displayPeople.length > 0 || sprints.length > 0) && (
           <div className="stats">
             <div>
               <span>{stats.people}</span>
@@ -397,19 +453,20 @@ export default function Scrum() {
       <section className="sprint-bar">
         <span className="filter-caption">Sprint</span>
         <div className="chips">
-          {latestSprint && (
+          {pinnedSprint && (
             <button
               type="button"
-              className={`chip${view.sprintId === latestSprint.id ? ' on' : ''}${isCurrentSprint(latestSprint) ? ' current' : ''}`}
-              onClick={() => setSprintId(latestSprint.id)}
-              title={`${isCurrentSprint(latestSprint) ? 'Current' : 'Latest'} sprint · ${sprintRange(latestSprint)}`}
+              className={`chip${view.sprintId === pinnedSprint.id ? ' on' : ''}${isCurrentSprint(pinnedSprint) ? ' current' : ''}`}
+              onClick={() => setSprintId(pinnedSprint.id)}
+              title={`${isCurrentSprint(pinnedSprint) ? 'Current' : 'Selected'} sprint · ${sprintRange(pinnedSprint)}`}
             >
-              {sprintLabel(latestSprint, sprints.indexOf(latestSprint))}
+              {sprintLabel(pinnedSprint, sprints.indexOf(pinnedSprint))}
             </button>
           )}
           <div className="sprint-menu">
             <button
               type="button"
+              ref={sprintMenuButton}
               className={`chip sprint-menu-button${menuLabel.active ? ' on' : ''}`}
               aria-haspopup="listbox"
               aria-expanded={sprintMenu}
@@ -418,10 +475,10 @@ export default function Scrum() {
             >
               {menuLabel.text} ▾
             </button>
-            {sprintMenu && (
-              <>
+            {sprintMenu && sprintMenuPosition && createPortal(
+              <div className="pm-root sprint-menu-layer">
                 <div className="sprint-menu-backdrop" onClick={() => setSprintMenu(false)} />
-                <ul className="sprint-menu-list" role="listbox" aria-label="Sprints">
+                <ul ref={sprintMenuList} className="sprint-menu-list sprint-menu-floating" style={sprintMenuPosition} role="listbox" aria-label="Sprints">
                   {[
                     { id: null, label: 'All sprints', count: allCount, hint: 'Every sprint and the backlog' },
                     ...sortedSprints.map((sprint) => ({
@@ -451,13 +508,29 @@ export default function Scrum() {
                     </li>
                   ))}
                 </ul>
-              </>
+              </div>, document.body
             )}
           </div>
         </div>
         <div className="spacer" />
         <button type="button" onClick={addSprint}>
           + Add sprint
+        </button>
+        <button
+          type="button"
+          disabled={!selected}
+          title={selected ? 'Change the selected sprint name and dates' : 'Select a sprint to edit its dates'}
+          onClick={() => {
+            setSprintSaveError('')
+            if (selected) setNewSprint({
+            id: selected.id,
+            name: selected.name || '',
+            start: selected.start || '',
+            end: selected.end || ''
+          })
+          }}
+        >
+          Edit sprint dates
         </button>
         <button type="button" className="danger-text" disabled={!sprints.length} onClick={() => (selected ? removeSprint(selected) : (setDeleteMenu(false), setDeletingIds(new Set())))}>
           Delete sprint
@@ -507,7 +580,7 @@ export default function Scrum() {
         <button
           type="button"
           onClick={() => setAdding(true)}
-          disabled={!people.length}
+          disabled={!displayPeople.length}
           title="Add one task, or paste a list of them"
         >
           + Add task
@@ -515,7 +588,7 @@ export default function Scrum() {
         <button
           type="button"
           onClick={() => setMailing(true)}
-          disabled={!people.length}
+          disabled={!displayPeople.length}
           title="Preview and email every tester's notes for the day"
         >
           ✉ Send Email
@@ -526,19 +599,14 @@ export default function Scrum() {
       </section>
       </div>
 
-      {!store.loading && !store.online && (
-        <p className="warn">
-          The API server is not reachable{store.error ? ` (${store.error})` : ''} — changes are kept
-          in this browser and will sync once the QA backend is running again.
-        </p>
-      )}
+      <BoardSaveStatus />
       {store.migrated > 0 && (
         <p className="warn">
           Moved {store.migrated} person(s) that were stored in this browser into the database.
         </p>
       )}
 
-      {!people.length ? (
+      {!displayPeople.length ? (
         <p className="empty">
           No one on the board yet — <strong>+ Add person</strong> starts it off, and{' '}
           <strong>+ Add sprint</strong> gives their tasks a sprint to sit in.
@@ -844,7 +912,7 @@ export default function Scrum() {
                             title="Assigned to"
                             onChange={(e) => reassign(task.id, e.target.value)}
                           >
-                            {people.map((p) => (
+                            {displayPeople.map((p) => (
                               <option key={p.id} value={p.id}>
                                 {p.name.trim() || 'unnamed'}
                               </option>
@@ -950,10 +1018,10 @@ export default function Scrum() {
       )}
 
       {newSprint && (
-        <div className="confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setNewSprint(null)}>
+        <div className="confirm-backdrop" onMouseDown={(e) => !sprintSaving && e.target === e.currentTarget && setNewSprint(null)}>
           <form className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="new-sprint-title" onSubmit={createSprint}>
             <h2 id="new-sprint-title">{newSprint.id ? 'Edit sprint' : 'Add sprint'}</h2>
-            <div className="sprint-form">
+            <fieldset className="sprint-form" disabled={sprintSaving} style={{border:0, padding:0, margin:0, minWidth:0}}>
               <label>
                 Sprint name
                 <input autoFocus required value={newSprint.name} onChange={(e) => setNewSprint((n) => ({ ...n, name: e.target.value }))} />
@@ -967,7 +1035,12 @@ export default function Scrum() {
                     value={newSprint.start}
                     onChange={(e) => {
                       const start = e.target.value
-                      setNewSprint((n) => ({ ...n, start, end: start && (!n.end || n.end < start) ? addDays(start, SPRINT_DAYS - 1) : n.end }))
+                      setNewSprint((n) => ({
+                        ...n,
+                        name: !n.id && start && n.start && n.name === sprintNameFor(n.start) ? sprintNameFor(start) : n.name,
+                        start,
+                        end: start && (!n.end || n.end < start) ? addDays(start, SPRINT_DAYS - 1) : n.end
+                      }))
                     }}
                   />
                 </label>
@@ -977,10 +1050,11 @@ export default function Scrum() {
                 </label>
               </div>
               {newSprint.start && newSprint.end && newSprint.end < newSprint.start && <p className="confirm-warn">The end date must be on or after the start date.</p>}
-            </div>
+            </fieldset>
+            {sprintSaveError && <p className="confirm-warn" role="alert">{sprintSaveError}</p>}
             <div className="confirm-actions">
-              <button type="button" onClick={() => setNewSprint(null)}>Cancel</button>
-              <button type="submit" className="primary">{newSprint.id ? 'Save' : 'Create sprint'}</button>
+              <button type="button" disabled={sprintSaving} onClick={() => setNewSprint(null)}>Cancel</button>
+              <button type="submit" className="primary" disabled={sprintSaving}>{sprintSaving ? 'Saving…' : newSprint.id ? 'Save' : 'Create sprint'}</button>
             </div>
           </form>
         </div>
@@ -1063,7 +1137,7 @@ export default function Scrum() {
 
       {adding && (
         <AddTasks
-          people={people}
+          people={displayPeople}
           sprints={sprints}
           sprintId={view.sprintId === null ? BACKLOG : view.sprintId}
           onAdd={addTasks}
@@ -1072,7 +1146,7 @@ export default function Scrum() {
       )}
 
 
-      {people.length > 0 && (
+      {displayPeople.length > 0 && (
         <div className="grid-footer">
           <button type="button" onClick={() => setSeating(true)}>
             + Add person
@@ -1084,7 +1158,7 @@ export default function Scrum() {
                 ? `${sprintLabel(selected, selectedIndex)} · ${sprintRange(selected)}`
                 : 'Backlog'}{' '}
             · {visible.reduce((n, v) => n + v.tasks.length, 0)} of {stats.tasks} task(s) ·{' '}
-            {visible.length} of {people.length} people
+            {visible.length} of {displayPeople.length} people
             {focusId && (
               <>
                 {' · '}

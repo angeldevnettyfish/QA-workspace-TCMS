@@ -1,4 +1,4 @@
-import { blankPerson, blankTask, hours, newId, spentHours } from './scrum'
+import { blankPerson, blankTask, hours, newId, spentHours } from './scrum.js'
 
 /**
  * The Overview's sprint tracker (sprints and their tasks from the CSV import or
@@ -91,7 +91,7 @@ export function reconcileTracker(people, sprints, trackerSprints, itemsBySprint)
   const ensurePerson = (name) => {
     let person = nextPeople.find((p) => key(p.name) === key(name))
     if (!person) {
-      person = { ...blankPerson(), id: newId('pp'), name }
+      person = { ...blankPerson(), id: `pp_tracker_${encodeURIComponent(key(name))}`, name }
       nextPeople = [...nextPeople, person]
     }
     return person
@@ -105,6 +105,10 @@ export function reconcileTracker(people, sprints, trackerSprints, itemsBySprint)
   // ---- tasks already on the board
   const onBoard = new Set()
   for (const person of people) {
+    if (person.deleted) {
+      for (const task of person.tasks) if (task.trackerId) onBoard.add(task.trackerId)
+      continue
+    }
     for (const task of person.tasks) {
       if (!task.trackerId) continue
       const entry = itemsById.get(task.trackerId)
@@ -122,7 +126,7 @@ export function reconcileTracker(people, sprints, trackerSprints, itemsBySprint)
           changed = true
         }
       } else if (base && board !== base && tracker === base) {
-        pushes.push({ itemId: item.id, body: itemBody(item, mine) }) // only the board changed
+        pushes.push({ itemId: item.id, body: itemBody(item, mine), updatedAt: item.updated_at }) // only the board changed
         patchTask(person.id, task.id, { trackerBase: board })
         changed = true
       } else {
@@ -155,6 +159,7 @@ export function reconcileTracker(people, sprints, trackerSprints, itemsBySprint)
   // otherwise Planning (which shows that sprint from the tracker) would never list them.
   const nextCode = new Map()
   for (const person of people) {
+    if (person.deleted) continue
     for (const task of person.tasks) {
       if (task.trackerId || !String(task.title || '').trim() || !task.sprintId) continue
       const boardSprint = sprints.find((s) => s.id === task.sprintId)
@@ -187,16 +192,17 @@ export function reconcileTracker(people, sprints, trackerSprints, itemsBySprint)
     let sprint = nextSprints.find((s) => key(s.name) === key(trackerSprint.name))
     if (!sprint) {
       const window = sprintWindow(items)
-      sprint = { id: newId('sp'), name: trackerSprint.name, start: window.start, end: window.end, goal: '' }
+      sprint = { id: `sp_tracker_${trackerSprint.id}`, name: trackerSprint.name, start: window.start, end: window.end, goal: '' }
       nextSprints = [...nextSprints, sprint]
     }
     for (const item of fresh) {
       const fields = fieldsOfItem(item)
       const person = ensurePerson(fields.tester)
+      if (person.deleted) continue
       const code = item.item_id ? `${item.item_id} · ` : ''
       const task = {
         ...blankTask(),
-        id: newId('tk'),
+        id: `tk_tracker_${item.id}`,
         trackerId: `ri_${item.id}`,
         title: `${code}${fields.title}`,
         status: fields.status,
@@ -235,11 +241,11 @@ export async function fetchTracker() {
   return { trackerSprints, itemsBySprint }
 }
 
-export async function createItem(sprintId, body) {
+export async function createItem(sprintId, body, boardTaskId) {
   const res = await fetch(`/api/resources/sprints/${sprintId}/items`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(boardTaskId ? { 'X-Board-Task-ID': boardTaskId } : {}) },
     body: JSON.stringify(body)
   })
   if (!res.ok) throw new Error(`Server answered ${res.status}`)
@@ -248,11 +254,11 @@ export async function createItem(sprintId, body) {
 
 export const trackerSignature = sig
 
-export async function pushItem(itemId, body) {
+export async function pushItem(itemId, body, updatedAt) {
   const res = await fetch(`/api/resources/items/${itemId}`, {
     method: 'PUT',
     credentials: 'include',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(updatedAt ? { 'X-Expected-Updated-At': updatedAt } : {}) },
     body: JSON.stringify(body)
   })
   if (!res.ok) throw new Error(`Server answered ${res.status}`)

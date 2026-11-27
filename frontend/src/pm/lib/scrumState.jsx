@@ -9,7 +9,8 @@ import {
   todayISO,
   touchTask
 } from './scrum'
-import { initScrum, persistScrum } from './scrumStore'
+import { initScrum, persistScrum, fetchScrum, mirrorScrum, rememberPending, clearPending, normalizeBoard } from './scrumStore'
+import { mergeBoard, sameBoard } from './boardMerge'
 import { createItem, fetchTracker, pushItem, reconcileTracker, trackerSignature } from './trackerSync'
 
 const ScrumContext = createContext(null)
@@ -39,12 +40,23 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
   const refreshFeatures = useCallback(async () => [], [])
   // Which day's notes every view is showing; today unless someone looks back.
   const [day, setDay] = useState(todayISO)
-  const [store, setStore] = useState({ loading: true, online: false, migrated: 0, error: '' })
+  const [store, setStore] = useState({ loading: true, online: false, migrated: 0, error: '', saving: false, conflict: false })
+  const savedBoard = useRef({ board: { people: [], sprints: [] }, revision: 0 })
+  const requestBusy = useRef(false)
+  const hasConflict = useRef(false)
+  const currentView = useRef(view)
+  currentView.current = view
+  const [syncTick, setSyncTick] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setSyncTick((tick) => tick + 1), 2000)
+    return () => clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
     initScrum().then((loaded) => {
       if (cancelled) return
+      savedBoard.current = { board: loaded.base || loaded, revision: loaded.revision ?? 0 }
       setPeople(pruneSprintIds(loaded.people, loaded.sprints))
       setSprints(loaded.sprints)
       // A sprint that was deleted elsewhere must not leave a view filtered to
@@ -61,6 +73,7 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
         loading: false,
         online: loaded.online,
         migrated: loaded.migrated,
+        draftBackup: loaded.draftBackup,
         error: loaded.error || ''
       })
     })
@@ -69,13 +82,47 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
     }
   }, [])
 
-  /** Re-reads the board from the server, e.g. after someone else logged time. */
+  /** Explicit conflict recovery keeps a backup before replacing the local draft. */
+  const discardAndReload = useCallback(async () => {
+    if (requestBusy.current) return
+    requestBusy.current = true
+    try {
+      const remote = await fetchScrum()
+      localStorage.setItem('spent-time.scrum.conflict-backup', JSON.stringify(latest.current))
+      clearPending()
+      savedBoard.current = { board: remote.base, revision: remote.revision }
+      hasConflict.current = false
+      setPeople(remote.people)
+      setSprints(remote.sprints)
+      setStore((s) => ({ ...s, online: true, conflict: false, error: '' }))
+    } catch (error) {
+      setStore((s) => ({ ...s, online: false, error: error.message }))
+    } finally { requestBusy.current = false }
+  }, [])
+
+  /** Refresh without discarding edits made in this browser. */
   const reload = useCallback(async () => {
-    const loaded = await initScrum()
-    setPeople(pruneSprintIds(loaded.people, loaded.sprints))
-    setSprints(loaded.sprints)
-    setStore((s) => ({ ...s, online: loaded.online, error: loaded.error || '' }))
-    return loaded.online
+    if (requestBusy.current || hasConflict.current) return false
+    requestBusy.current = true
+    try {
+      const remote = await fetchScrum()
+      const rebased = normalizeBoard(mergeBoard(savedBoard.current.board, latest.current, remote.base))
+      savedBoard.current = { board: remote.base, revision: remote.revision }
+      if (!sameBoard(latest.current, rebased)) {
+        latest.current = rebased
+        setPeople(rebased.people)
+        setSprints(rebased.sprints)
+      }
+      setStore((s) => ({ ...s, online: true, error: '' }))
+      return true
+    } catch (error) {
+      hasConflict.current = error.name === 'BoardConflict'
+      setStore((s) => ({ ...s, online: false, conflict: hasConflict.current, error: error.message }))
+      return false
+    } finally {
+      requestBusy.current = false
+      if (!hasConflict.current && !sameBoard(savedBoard.current.board, latest.current)) setSyncTick((tick) => tick + 1)
+    }
   }, [])
 
   // The latest board, readable from the async sync below without re-running it on every edit.
@@ -91,15 +138,17 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
   const syncTracker = useCallback(async () => {
     if (syncing.current) return
     syncing.current = true
+    const snapshot = latest.current
     try {
       const { trackerSprints, itemsBySprint } = await fetchTracker()
-      const plan = reconcileTracker(latest.current.people, latest.current.sprints, trackerSprints, itemsBySprint)
-      await Promise.all(plan.pushes.map((push) => pushItem(push.itemId, push.body).catch(() => {})))
+      if (!sameBoard(snapshot, latest.current)) return
+      const plan = reconcileTracker(snapshot.people, snapshot.sprints, trackerSprints, itemsBySprint)
+      await Promise.all(plan.pushes.map((push) => pushItem(push.itemId, push.body, push.updatedAt)))
       // Tasks added on the board get their tracker row; tag them so they are not created twice.
       const created = new Map()
       for (const c of plan.creates || []) {
         try {
-          const row = await createItem(c.sprintId, c.body)
+          const row = await createItem(c.sprintId, c.body, c.taskId)
           created.set(c.taskId, { trackerId: `ri_${row.id}`, title: `${row.item_id} · ${c.fields.title}`, trackerBase: trackerSignature(c.fields) })
         } catch {
           /* tried again on the next sync */
@@ -111,8 +160,9 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
         else setPeople(tag)
       }
       if (plan.changed) {
-        setSprints(plan.sprints)
-        setPeople(plan.people)
+        const rebased = mergeBoard(snapshot, latest.current, { people: plan.people, sprints: plan.sprints })
+        setSprints(rebased.sprints)
+        setPeople(rebased.people)
       }
     } catch {
       /* the tracker is optional */
@@ -123,26 +173,98 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
 
   const boardTab = page === 'scrum' || page === 'planning' || page === 'spent-time'
   useEffect(() => {
-    if (!store.loading && boardTab) syncTracker()
-  }, [store.loading, boardTab, syncTracker])
+    if (!store.loading && boardTab) void reload().then((ok) => { if (ok && sameBoard(savedBoard.current.board, latest.current)) syncTracker() })
+  }, [store.loading, boardTab, syncTracker, reload])
 
   // After an edit on the board, send it to the tracker a moment later.
   useEffect(() => {
     if (store.loading || !boardTab) return undefined
-    const timer = setTimeout(syncTracker, 1500)
+    const timer = setTimeout(() => {
+      if (!requestBusy.current && !hasConflict.current && sameBoard(savedBoard.current.board, latest.current)) syncTracker()
+    }, 1500)
     return () => clearTimeout(timer)
   }, [people, store.loading, boardTab, syncTracker])
 
-  // Save on the same short debounce as the roadmap: names are typed a letter
-  // at a time.
+  // Filters and selections are per browser; they never rewrite the shared board.
   useEffect(() => {
-    if (store.loading) return undefined
-    const timer = setTimeout(async () => {
-      const result = await persistScrum(people, sprints, view)
-      setStore((s) => ({ ...s, online: result.online, error: result.error || '' }))
-    }, 400)
-    return () => clearTimeout(timer)
+    if (!store.loading) {
+      const localBackup = mirrorScrum(people, sprints, view)
+      setStore((s) => s.localBackup === localBackup ? s : { ...s, localBackup })
+    }
   }, [people, sprints, view, store.loading])
+
+  /** One save path for autosave and explicit dialogs. Never report success before the API does. */
+  const flushBoard = useCallback(async (replacement = null) => {
+    if (requestBusy.current) return false
+    if (hasConflict.current) throw new Error('Resolve the save conflict before changing sprint dates.')
+    requestBusy.current = true
+    const submitted = replacement || latest.current
+    const baseline = savedBoard.current
+    let acknowledged = false
+    if (replacement) {
+      latest.current = replacement
+      setPeople(replacement.people)
+      setSprints(replacement.sprints)
+    }
+    setStore((s) => ({ ...s, saving: true }))
+    try {
+      const result = await persistScrum(submitted.people, submitted.sprints, currentView.current, baseline.board, baseline.revision)
+      if (!result.online) {
+        hasConflict.current = result.conflict
+        setStore((s) => ({ ...s, online: false, conflict: result.conflict, error: result.error }))
+        throw new Error(result.error || 'Database save failed. Please retry.')
+      }
+      acknowledged = true
+      savedBoard.current = { board: result.base, revision: result.revision }
+      const rebased = normalizeBoard(mergeBoard(submitted, latest.current, result.base))
+      if (!sameBoard(rebased, result.board)) rememberPending(result.base, result.revision, rebased)
+      if (!sameBoard(latest.current, rebased)) {
+        latest.current = rebased
+        setPeople(rebased.people)
+        setSprints(rebased.sprints)
+      }
+      setStore((s) => ({ ...s, online: true, error: '', conflict: false, savedAt: Date.now() }))
+      return true
+    } catch (error) {
+      if (error.name === 'BoardConflict') {
+        hasConflict.current = true
+        rememberPending(savedBoard.current.board, savedBoard.current.revision, latest.current)
+        setStore((s) => ({ ...s, online: false, conflict: true, error: error.message }))
+      }
+      throw error
+    } finally {
+      requestBusy.current = false
+      setStore((s) => ({ ...s, saving: false }))
+      if (acknowledged && !hasConflict.current && !sameBoard(savedBoard.current.board, latest.current)) setSyncTick((tick) => tick + 1)
+    }
+  }, [])
+
+  const saveSprint = useCallback(async (id, patch) => {
+    // A background refresh may already be in progress. Wait instead of silently skipping Save.
+    const deadline = Date.now() + 20000
+    while (requestBusy.current && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50))
+    if (requestBusy.current) throw new Error('A background save is still running. Please retry in a moment.')
+    if (!latest.current.sprints.some((sprint) => sprint.id === id)) throw new Error('This sprint no longer exists. Reload the board.')
+    const next = { ...latest.current, sprints: latest.current.sprints.map((sprint) => sprint.id === id ? { ...sprint, ...patch } : sprint) }
+    if (!await flushBoard(next)) throw new Error('Sprint was not saved. Please retry.')
+  }, [flushBoard])
+
+  // Serialize saves. Merge new edits made while the request was in flight.
+  useEffect(() => {
+    if (store.loading) return
+    if (!sameBoard(savedBoard.current.board, latest.current)) {
+      if (!rememberPending(savedBoard.current.board, savedBoard.current.revision, latest.current)) setStore((s) => ({ ...s, localBackup: false }))
+    }
+    const timer = setTimeout(async () => {
+      if (requestBusy.current || hasConflict.current) return
+      if (sameBoard(savedBoard.current.board, latest.current)) {
+        await reload()
+        return
+      }
+      try { await flushBoard() } catch { /* status and draft are retained by the save path */ }
+    }, 150)
+    return () => clearTimeout(timer)
+  }, [people, sprints, store.loading, syncTick, reload, flushBoard])
 
   /**
    * A card for somebody who may sign in. The board and the sign-in list are one
@@ -152,8 +274,17 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
   const addPersonCard = ({ name = '', email = '' }) => {
     const address = String(email).trim().toLowerCase()
     const mail = (p) => String(p.email ?? '').trim().toLowerCase()
+    const restore = (person) => {
+      if (!person.deleted) return person
+      const restored = { ...person, deleted: false }
+      setPeople((list) => list.map((p) => p.id === restored.id ? restored : p))
+      return restored
+    }
+    const removed = people.find((p) => p.deleted && p.name.trim().toLowerCase() === name.trim().toLowerCase()
+      && (!address || !mail(p) || mail(p) === address))
+    if (removed) return restore(removed)
     const known = address && people.find((p) => mail(p) === address)
-    if (known) return known
+    if (known) return restore(known)
 
     // The same rule the server reads addresses by: "Kishore S" was invited,
     // "Kishore" is on the board, and they are one person — so the card gains
@@ -162,7 +293,7 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
     const free = people.filter((p) => !mail(p))
     const named = name.trim() ? free.filter((p) => first(p.name) === first(name)) : []
     if (named.length === 1) {
-      const card = { ...named[0], email: address }
+      const card = { ...named[0], email: address, deleted: false }
       setPeople((list) => list.map((p) => (p.id === card.id ? card : p)))
       return card
     }
@@ -202,7 +333,7 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
     )
 
   const value = {
-    people,
+    people: people.filter((person) => !person.deleted),
     setPeople,
     sprints,
     setSprints,
@@ -214,11 +345,14 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
     addPersonCard,
     addTasks,
     reload,
+    discardAndReload,
+    saveSprint,
+    dismissDraftNotice: () => setStore((s) => ({ ...s, draftBackup: null })),
     activeTab: page,
     statsSlot,
     day,
     setDay,
-    store
+    store: { ...store, pending: !sameBoard(savedBoard.current.board, { people, sprints }) }
   }
 
   return <ScrumContext.Provider value={value}>{children}</ScrumContext.Provider>

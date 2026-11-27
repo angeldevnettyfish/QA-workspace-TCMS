@@ -140,6 +140,7 @@ class ResourceSprint(Base):
 
 class ResourceItem(Base):
     __tablename__ = 'resource_items'
+    board_task_id = Column(String(200), unique=True)
     id = Column(Integer, primary_key=True)
     sprint_id = Column(Integer, ForeignKey('resource_sprints.id'), nullable=False, index=True)
     item_id = Column(String(80), nullable=False)
@@ -198,5 +199,6 @@ class ResourceScrumBoard(Base):
     """The single shared Scrum/Planning board (people, their tasks and sprints) kept as one JSON document."""
     __tablename__ = 'resource_scrum_board'
     id = Column(Integer, primary_key=True)
+    revision = Column(Integer, nullable=False, default=0, server_default='0')
     data = Column(JSON, nullable=False, default=dict)
     updated_at = Column(DateTime(timezone=True), default=now, onupdate=now)

@@ -1,3 +1,4 @@
+import BoardSaveStatus from '../components/BoardSaveStatus'
 import React from 'react'
 import TabStats from '../components/TabStats'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -67,11 +68,17 @@ const h = (value) => (value ? String(Math.round(value * 100) / 100) : '')
  * everyone to change it. The first person is the owner (the card the task sits on); the rest share it.
  * The checklist stays open while ticking and closes on an outside click or Escape.
  */
-function PeoplePicker({ people, chosen, onToggle, placeholder = 'Everyone', title = 'Choose one or more people' }) {
+function PeoplePicker({ people, chosen, onToggle, onSelectAll, placeholder = 'Everyone', title = 'Choose one or more people' }) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState(null)
   const field = useRef(null)
   const panel = useRef(null)
+  const allCheckbox = useRef(null)
+  const allSelected = people.length > 0 && people.every((person) => chosen.includes(person.id))
+  const partlySelected = chosen.length > 0 && !allSelected
+  useEffect(() => {
+    if (allCheckbox.current) allCheckbox.current.indeterminate = partlySelected
+  }, [partlySelected, open, pos])
   const nameOf = (id) => people.find((p) => p.id === id)?.name.trim() || 'unnamed'
   useEffect(() => {
     if (!open) return undefined
@@ -110,7 +117,9 @@ function PeoplePicker({ people, chosen, onToggle, placeholder = 'Everyone', titl
         onClick={() => setOpen((o) => !o)}
       >
         <span className="person-multi-names">
-          {chosen.length
+          {allSelected && onSelectAll
+            ? <span className="muted">Everyone</span>
+            : chosen.length
             ? chosen.map((id) => <span key={id} className="co-chip">{nameOf(id)}</span>)
             : <span className="muted">{placeholder}</span>}
         </span>
@@ -119,6 +128,18 @@ function PeoplePicker({ people, chosen, onToggle, placeholder = 'Everyone', titl
       {open && pos && createPortal(
         <ul ref={panel} className="co-pop" style={pos} role="listbox" aria-multiselectable="true">
           <li className="co-assign-head">Pick one or more</li>
+          {onSelectAll && <li>
+            <label>
+              <input
+                ref={allCheckbox}
+                type="checkbox"
+                checked={allSelected}
+                disabled={!people.length}
+                onChange={(event) => onSelectAll(event.target.checked)}
+              />
+              Select all
+            </label>
+          </li>}
           {people.map((p) => (
             <li key={p.id}>
               <label>
@@ -202,7 +223,11 @@ export default function Planning({ trackerView, toolsRef, sharedSprint = '', onS
       }),
     [people, sprintId, view.planHideDone, view.planPersonId, view.planRules]
   )
-  const pickedPeople = splitIds(view.planPersonId).filter((id) => people.some((p) => p.id === id))
+  const personOptions = useMemo(() => people
+    .filter((person) => String(person.name || '').trim().toLowerCase() !== 'administrator')
+    .slice()
+    .sort((a, b) => String(a.name || '').trim().localeCompare(String(b.name || '').trim(), 'en', { sensitivity: 'base', numeric: true })), [people])
+  const pickedPeople = personOptions.filter((person) => splitIds(view.planPersonId).includes(person.id)).map((person) => person.id)
   const sprintNameOf = (id) => sprints.find((s) => s.id === id)?.name.trim() || ''
   const featureTitleOf = (id) => features.find((f) => f.id === id)?.feature.trim() || ''
 
@@ -340,8 +365,8 @@ export default function Planning({ trackerView, toolsRef, sharedSprint = '', onS
     <>
       <TabStats id="planning">
         <div className="stats">
-          <div>
-            <span>
+          <div className="planning-sprint-dates">
+            <span title={sprint ? sprintRange(sprint) : undefined}>
               {sprint ? sprintRange(sprint) : sprintId === BACKLOG ? 'No sprint' : 'All sprints'}
               {sprint && isCurrentSprint(sprint) && <span className="ck-flag">current</span>}
             </span>
@@ -369,9 +394,7 @@ export default function Planning({ trackerView, toolsRef, sharedSprint = '', onS
 
       </TabStats>
 
-      {!store.loading && !store.online && (
-        <p className="warn">The QA backend is not reachable — changes are kept in this browser and will sync once it is running again.</p>
-      )}
+      <BoardSaveStatus />
 
       <section className="controls plan-controls scrum-toolbar">
         <label>
@@ -396,14 +419,15 @@ export default function Planning({ trackerView, toolsRef, sharedSprint = '', onS
         <label>
           Person
           <PeoplePicker
-            people={people}
-            chosen={pickedPeople}
-            placeholder="Everyone"
+            people={personOptions}
+            chosen={view.planPersonId ? pickedPeople : personOptions.map((person) => person.id)}
+            placeholder={view.planPersonId ? 'No people selected' : 'Everyone'}
+            onSelectAll={(checked) => setView((v) => ({ ...v, planPersonId: checked && personOptions.length ? personOptions.map((person) => person.id).join(',') : '__none' }))}
             onToggle={(id) =>
               setView((v) => {
-                const cur = splitIds(v.planPersonId)
+                const cur = v.planPersonId ? splitIds(v.planPersonId).filter((id) => personOptions.some((person) => person.id === id)) : personOptions.map((person) => person.id)
                 const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
-                return { ...v, planPersonId: next.join(',') }
+                return { ...v, planPersonId: next.length ? next.join(',') : '__none' }
               })
             }
           />

@@ -89,14 +89,14 @@ export const blankTask = () => ({
 /** One stretch of work on a task. An open end means the clock is running. */
 export const blankEntry = () => ({ id: '', start: '', end: '', note: '' })
 
-export const normalizeEntry = (e) => ({
+export const normalizeEntry = (e, fallbackId) => ({
   ...blankEntry(),
-  id: e?.id || newId('en'),
+  id: e?.id || fallbackId || newId('en'),
   start: typeof e?.start === 'string' ? e.start : '',
   end: typeof e?.end === 'string' ? e.end : '',
   note: String(e?.note ?? '')
 })
-export const blankPerson = () => ({ id: '', name: '', email: '', role: '', tasks: [], log: [] })
+export const blankPerson = () => ({ id: '', name: '', email: '', role: '', deleted: false, tasks: [], log: [] })
 export const blankNote = () => ({ id: '', date: '', text: '' })
 export const blankSprint = () => ({ id: '', name: '', start: '', end: '', goal: '' })
 
@@ -145,14 +145,14 @@ export const normalizeTask = (t) => ({
   sprintId: typeof t?.sprintId === 'string' ? t.sprintId : BACKLOG,
   featureId: typeof t?.featureId === 'string' ? t.featureId : '',
   updatedAt: typeof t?.updatedAt === 'string' ? t.updatedAt : '',
-  createdAt: isDate(t?.createdAt) ? t.createdAt : (typeof t?.updatedAt === 'string' && t.updatedAt.slice(0, 10)) || todayISO(),
+  createdAt: isDate(t?.createdAt) ? t.createdAt : (typeof t?.updatedAt === 'string' && t.updatedAt.slice(0, 10)) || '',
   fixedAt: isDate(t?.fixedAt) ? t.fixedAt : '',
   doneAt: isDate(t?.doneAt) ? t.doneAt : t?.status === 'Done' && typeof t?.updatedAt === 'string' ? t.updatedAt.slice(0, 10) : '',
   closedAt: isDate(t?.closedAt) ? t.closedAt : t?.status === 'Closed' && typeof t?.updatedAt === 'string' ? t.updatedAt.slice(0, 10) : '',
   createdBy: typeof t?.createdBy === 'string' ? t.createdBy : '',
   history: Array.isArray(t?.history) && t.history.length
-    ? t.history.filter((e) => e && typeof e.at === 'string').slice(-300).map((e) => ({ id: e.id || newId('ev'), at: e.at, event: String(e.event ?? ''), detail: String(e.detail ?? '') }))
-    : [{ id: newId('ev'), at: (typeof t?.updatedAt === 'string' && t.updatedAt) || new Date().toISOString(), event: 'Created', detail: '' }],
+    ? t.history.filter((e) => e && typeof e.at === 'string').slice(-300).map((e, index) => ({ id: e.id || `ev_${t?.id || 'legacy'}_${index}_${e.at}`, at: e.at, event: String(e.event ?? ''), detail: String(e.detail ?? '') }))
+    : [],
   notesAt: typeof t?.notesAt === 'string' ? t.notesAt : '',
   estimate: hours(t?.estimate),
   spent: hours(t?.spent),
@@ -168,7 +168,7 @@ export const normalizeTask = (t) => ({
   coAssignees: Array.isArray(t?.coAssignees) ? t.coAssignees.filter((id) => typeof id === 'string') : [],
   trackerId: typeof t?.trackerId === 'string' ? t.trackerId : '',
   trackerBase: typeof t?.trackerBase === 'string' ? t.trackerBase : '',
-  entries: Array.isArray(t?.entries) ? t.entries.filter(Boolean).map(normalizeEntry) : []
+  entries: Array.isArray(t?.entries) ? t.entries.filter(Boolean).map((entry, index) => normalizeEntry(entry, `en_${t?.id || 'legacy'}_${index}`)) : []
 })
 
 /**
@@ -330,10 +330,10 @@ export function noteWrittenOn(task, date) {
 }
 
 /** One day's standup note for one person. */
-export const normalizeNote = (n) => ({
+export const normalizeNote = (n, fallbackId) => ({
   ...blankNote(),
-  id: n?.id || newId('nt'),
-  date: isDate(n?.date) ? n.date : todayISO(),
+  id: n?.id || fallbackId || newId('nt'),
+  date: isDate(n?.date) ? n.date : '',
   text: String(n?.text ?? '')
 })
 
@@ -344,10 +344,11 @@ export const normalizePerson = (p) => ({
   // What ties a card to whoever signed in; the name is the fallback.
   email: String(p?.email ?? '').trim().toLowerCase(),
   role: String(p?.role ?? ''),
+  deleted: p?.deleted === true,
   tasks: Array.isArray(p?.tasks)
     ? p.tasks.filter(Boolean).map(normalizeTask).map((t) => (t.createdBy ? t : { ...t, createdBy: String(p?.name ?? '').trim(), history: t.history.map((e) => (e.event === 'Created' && !e.detail ? { ...e, detail: `by ${String(p?.name ?? '').trim() || 'unnamed'}` } : e)) }))
     : [],
-  log: Array.isArray(p?.log) ? p.log.filter(Boolean).map(normalizeNote) : []
+  log: Array.isArray(p?.log) ? p.log.filter(Boolean).map((note, index) => normalizeNote(note, `nt_${p?.id || 'legacy'}_${index}`)) : []
 })
 
 export const normalizeSprint = (s) => ({
@@ -511,10 +512,11 @@ export function isoWeek(iso) {
   return { year, week: Math.ceil(((date.getTime() - jan1) / 86400000 + 1) / 7) }
 }
 
-/** "Sprint-2026-37" — the year and week the sprint starts in. */
+/** "Sprint-November-2026" — the month and year the sprint starts in. */
 export function sprintNameFor(startIso) {
-  const { year, week } = isoWeek(startIso)
-  return `Sprint-${year}-${String(week).padStart(2, '0')}`
+  const date = utc(startIso)
+  const month = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(date)
+  return `Sprint-${month}-${date.getUTCFullYear()}`
 }
 
 /**
