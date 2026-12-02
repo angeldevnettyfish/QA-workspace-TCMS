@@ -365,6 +365,8 @@ class ItemIn(BaseModel):
     comment: str = Field(default='', max_length=20000)
     # Code of the roadmap feature this task belongs to, e.g. RM-003.
     roadmap_id: str = Field(default='', max_length=40)
+    # The task this one belongs under (None = a top-level task).
+    parent_id: int | None = None
 
     @model_validator(mode='after')
     def check_dates(self):
@@ -443,6 +445,16 @@ def create_resource_router(db, user, elevated, obj, data, audit):
     def manager(u=Depends(user)):
         elevated(u)
         return u
+
+    def check_parent(s, item_id, parent_id):
+        """A parent must exist and must not be the task itself or one of its own descendants."""
+        walk = obj(s,ResourceItem,parent_id)
+        seen = set()
+        while walk is not None and walk.id not in seen:
+            if item_id is not None and walk.id == item_id:
+                raise HTTPException(400,'A task cannot be its own parent or a parent of its parent')
+            seen.add(walk.id)
+            walk = s.get(ResourceItem,walk.parent_id) if walk.parent_id else None
 
     def locked_item(s, item_id):
         item = s.scalar(select(ResourceItem).where(ResourceItem.id==item_id).with_for_update())
@@ -741,6 +753,8 @@ def create_resource_router(db, user, elevated, obj, data, audit):
             existing = s.scalar(select(ResourceItem).where(ResourceItem.board_task_id == x_board_task_id))
             if existing:
                 return data(existing)
+        if body.parent_id:
+            check_parent(s,None,body.parent_id)
         item = ResourceItem(sprint_id=sprint_id, board_task_id=x_board_task_id, **body.model_dump())
         s.add(item)
         s.flush()
@@ -759,7 +773,11 @@ def create_resource_router(db, user, elevated, obj, data, audit):
             if not item.updated_at or utc(item.updated_at) != utc(expected):
                 raise HTTPException(409, 'Tracker task was changed by another user; refresh before syncing')
         before = data(item)
-        for key,value in body.model_dump().items():
+        # Only what the client sent changes; the rest (roadmap link, parent task) is left as it is.
+        changes = body.model_dump(exclude_unset=True)
+        if changes.get('parent_id'):
+            check_parent(s,item.id,changes['parent_id'])
+        for key,value in changes.items():
             setattr(item,key,value)
         s.flush()
         audit(s,u.id,'update','resource_item',item.id,before=before,after=data(item))

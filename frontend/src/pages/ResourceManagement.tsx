@@ -76,6 +76,31 @@ function BoardSummary() {
   </Panel>;
 }
 
+type KpiTask={status:string;sprintId:string;issues:number;testCases:number;estimate:number};
+// The four sprint cards: every figure is the board's current sprint, the same one the summary and the team workload use.
+function SprintKpis() {
+  const {people,sprints}=useScrum() as {people:{name:string;tasks:KpiTask[]}[];sprints:{id:string;name:string;start?:string;end?:string}[]};
+  const ordered=[...sprints].sort((a,b)=>(b.start||'').localeCompare(a.start||''));
+  const sprint=ordered.find(item=>isCurrentSprint(item as never))??ordered[0];
+  const round=(value:number)=>Math.round(value*100)/100;
+  const rows=people.map(person=>({name:person.name,tasks:person.tasks.filter(task=>sprint&&task.sprintId===sprint.id)})).filter(row=>row.tasks.length);
+  const tasks=rows.flatMap(row=>row.tasks.map(task=>task as KpiTask&{spent?:number}));
+  const spent=(task:KpiTask)=>round(spentHours(task as never));
+  const estimated=round(tasks.reduce((sum,task)=>sum+(task.estimate||0),0));
+  const actual=round(tasks.reduce((sum,task)=>sum+spent(task),0));
+  const unplanned=round(tasks.filter(task=>!task.estimate).reduce((sum,task)=>sum+spent(task),0));
+  const done=tasks.filter(task=>task.status==='Done').length;
+  const blocked=tasks.filter(task=>task.status==='Blocked').length;
+  const testCases=tasks.reduce((sum,task)=>sum+(task.testCases||0),0);
+  const defects=tasks.reduce((sum,task)=>sum+(task.issues||0),0);
+  return <>
+    <div className="resource-summary-stat"><Users size={18}/><span>Tasks / testers</span><div className="resource-round-metrics"><RoundMetric value={tasks.length} label="Tasks"/><RoundMetric value={rows.filter(row=>row.name!=='Unassigned').length} label="Testers" tone="testers"/></div><small>{done} completed</small></div>
+    <div className="resource-summary-stat"><Clock size={18}/><span>Estimated / actual hours</span><div className="resource-round-metrics"><RoundMetric value={estimated} label="Estimated"/><RoundMetric value={actual} label="Actual" tone="testers"/></div><small>Hours · {fmt(round(actual-estimated))}h variance</small></div>
+    <div className="resource-summary-stat"><AlertCircle size={18}/><span>Unplanned effort</span><div className="resource-round-metrics"><RoundMetric value={unplanned} label="Hours" tone="effort"/><RoundMetric value={blocked} label="Blocked" tone="defects"/></div><small>Hours worked without an estimate / blocked tasks</small></div>
+    <div className="resource-summary-stat"><CheckCircle2 size={18}/><span>Test cases / defects</span><div className="resource-round-metrics"><RoundMetric value={testCases} label="Test cases"/><RoundMetric value={defects} label="Defects" tone="defects"/></div><small>Recorded for this sprint</small></div>
+  </>;
+}
+
 type PivotTask={status:string;sprintId:string;issues:number;estimate:number};
 function TeamPivot() {
   const {people,sprints}=useScrum() as {people:{id:string;name:string;tasks:PivotTask[]}[];sprints:{id:string;name:string;start?:string;end?:string}[]};
@@ -157,22 +182,6 @@ function ResourceOverview({api,embeddedSprint,sharedSprint,onSharedSprint,action
     if(editor&&!dialog.current?.open)dialog.current?.showModal();
     if(!editor&&dialog.current?.open)dialog.current.close();
   },[editor]);
-  const activeItems=useMemo(()=>items.filter(item=>!item.archived),[items]);
-  const totals=useMemo(()=>activeItems.reduce((acc,item)=>({
-    estimated:acc.estimated+(item.estimated_hours??0),actual:acc.actual+(item.actual_hours??0),
-    unplanned:acc.unplanned+(item.unplanned_hours??0),completed:acc.completed+(['Completed','Closed'].includes(item.status)?1:0),
-    blocked:acc.blocked+(item.status==='Blocked'||item.impediment?.toLowerCase()==='yes'?1:0),
-    tests:acc.tests+(item.test_cases??0),defects:acc.defects+(item.defects??0),
-  }),{estimated:0,actual:0,unplanned:0,completed:0,blocked:0,tests:0,defects:0}),[activeItems]);
-  const people=useMemo(()=>{
-    const map=new Map<string,{name:string;tasks:number;estimated:number;actual:number;unplanned:number;done:number}>();
-    activeItems.forEach(item=>{
-      const name=item.tester||'Unassigned';const person=map.get(name)??{name,tasks:0,estimated:0,actual:0,unplanned:0,done:0};
-      person.tasks++;person.estimated+=item.estimated_hours??0;person.actual+=item.actual_hours??0;person.unplanned+=item.unplanned_hours??0;
-      if(['Completed','Closed'].includes(item.status))person.done++;
-      map.set(name,person);
-    });return Array.from(map.values()).sort((a,b)=>b.actual-a.actual);
-  },[activeItems]);
   const visible=useMemo(()=>items.filter(item=>(showArchived||!item.archived)&&(!tester||(item.tester||'Unassigned')===tester)&&(!status||item.status===status)&&(!activity||item.activity===activity)&&(!priority||item.priority===priority)&&(!search||[item.item_id,item.task,item.tester,item.comment].join(' ').toLowerCase().includes(search.toLowerCase()))),[items,showArchived,tester,status,activity,priority,search]);
   const options=(key:string,defaults:string[]=[])=>Array.from(new Set([...defaults,...items.map(item=>String(item[key]??'')).filter(Boolean)])).sort();
   const work=async(action:()=>Promise<void>)=>{setBusy(true);setError('');setMessage('');try{await action();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
@@ -203,6 +212,17 @@ function ResourceOverview({api,embeddedSprint,sharedSprint,onSharedSprint,action
     const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`${selected?.name??'sprint'}-tracker.csv`;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
   const input=(key:string,label:string,type='text',list?:string)=><label key={key}>{label}<input type={type} list={list} value={editor?.draft[key]??''} required={['item_id','task','status'].includes(key)} min={type==='number'?0:undefined} step={['test_cases','defects'].includes(key)?1:type==='number'?'any':undefined} maxLength={type==='text'?key==='task'?10000:200:undefined} onChange={e=>setEditor(prev=>prev?{...prev,draft:{...prev.draft,[key]:e.target.value}}:null)}/></label>;
+  // Tasks (from Planning) opens the tracker for the sprint chosen there: it makes sure the tracker has that sprint and its tasks first.
+  const openPlanningTasks=async()=>{
+    setBusy(true);setError('');
+    try{
+      if(sharedSprint){const ask=new CustomEvent('qa-sync-tracker',{detail:{name:sharedSprint,promise:undefined as Promise<void>|undefined}});window.dispatchEvent(ask);await ask.detail.promise;}
+      const rows:Sprint[]=await api('/resources/sprints');
+      const match=rows.find(row=>row.name.trim().toLowerCase()===String(sharedSprint||'').trim().toLowerCase())??rows.find(row=>row.id===sprintId)??rows[0];
+      const link=new URL(window.location.pathname,window.location.origin);link.searchParams.set('view','sprint-tasks');if(match)link.searchParams.set('sprint',String(match.id));
+      window.location.assign(link.href);
+    }catch(e){setError(String(e));setBusy(false);}
+  };
   const taskUrl=new URL(window.location.pathname,window.location.origin);taskUrl.searchParams.set('view','sprint-tasks');taskUrl.searchParams.set('sprint',String(sprintId));
   const overviewUrl=new URL(window.location.pathname,window.location.origin);overviewUrl.searchParams.set('sprint',String(sprintId));overviewUrl.searchParams.set('tab','planning');
   return <div className="resource-page">
@@ -210,15 +230,12 @@ function ResourceOverview({api,embeddedSprint,sharedSprint,onSharedSprint,action
     {error&&!editor&&<p className="error" role="alert">{error}</p>}{message&&<p className="resource-message" role="status">{message}</p>}
     {!taskTab&&<BoardSummary/>}
     {!taskTab&&newSprint&&<Panel title="New sprint"><form className="resource-new-sprint" onSubmit={e=>{e.preventDefault();void work(async()=>{const sprint=await api('/resources/sprints',{method:'POST',body:JSON.stringify({name:sprintName})});await loadSprints();setSprintId(sprint.id);setSprintName('');setNewSprint(false);setMessage('Sprint created.');});}}><label>Sprint name<input required maxLength={120} value={sprintName} onChange={e=>setSprintName(e.target.value)} placeholder="Sprint_11A"/></label><button disabled={busy}>Create sprint</button><button type="button" className="secondary" disabled={busy} onClick={()=>setNewSprint(false)}>Cancel</button></form></Panel>}
-    {!taskTab&&barSlot!==undefined&&(barSlot?createPortal(<>{sprintId&&!loading?<a className="resource-open-tasks" href={taskUrl.href}><List size={16}/>Tasks</a>:<button disabled><List size={16}/>Tasks</button>}<label className="resource-checkbox" title="CSV imports append tasks and preserve repeated Item IDs. The same file can only be imported once per sprint. By default, the CSV title selects or creates the sprint."><input type="checkbox" checked={importIntoCurrent} disabled={!sprintId||busy} onChange={e=>setImportIntoCurrent(e.target.checked)}/>Import into selected sprint</label><button className="secondary" disabled={busy||loading} onClick={()=>fileInput.current?.click()}><Upload size={15}/>Import CSV</button><button className="secondary" disabled={!sprintId||busy||loading} onClick={exportFile}><Download size={15}/>Export CSV</button><input hidden ref={fileInput} type="file" accept=".csv,text/csv" onChange={e=>{const file=e.target.files?.[0];if(file)importFile(file);e.target.value='';}}/></>,barSlot):null)}
+    {!taskTab&&barSlot!==undefined&&(barSlot?createPortal(<><button className="resource-open-tasks" disabled={loading||busy} onClick={()=>void openPlanningTasks()}><List size={16}/>Tasks</button><label className="resource-checkbox" title="CSV imports append tasks and preserve repeated Item IDs. The same file can only be imported once per sprint. By default, the CSV title selects or creates the sprint."><input type="checkbox" checked={importIntoCurrent} disabled={!sprintId||busy} onChange={e=>setImportIntoCurrent(e.target.checked)}/>Import into selected sprint</label><button className="secondary" disabled={busy||loading} onClick={()=>fileInput.current?.click()}><Upload size={15}/>Import CSV</button><button className="secondary" disabled={!sprintId||busy||loading} onClick={exportFile}><Download size={15}/>Export CSV</button><input hidden ref={fileInput} type="file" accept=".csv,text/csv" onChange={e=>{const file=e.target.files?.[0];if(file)importFile(file);e.target.value='';}}/></>,barSlot):null)}
     {!taskTab&&barSlot===undefined&&<><div className="resource-sprint-bar"><div className="resource-sprint-selection"><label>Sprint<select aria-label="Sprint" value={sprintId} disabled={loading||busy} onChange={e=>{const id=Number(e.target.value);setSprintId(id);const row=sprints.find(r=>r.id===id);if(row)onSharedSprint?.(row.name);setMessage('');setError('');}}><option value={0} disabled>Select a sprint</option>{sprints.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>{!taskTab&&(sprintId&&!loading?<a className="resource-open-tasks" href={taskUrl.href}><List size={16}/>Tasks</a>:<button disabled><List size={16}/>Tasks</button>)}</div><div className="resource-import"><label className="resource-checkbox"><input type="checkbox" checked={importIntoCurrent} disabled={!sprintId||busy} onChange={e=>setImportIntoCurrent(e.target.checked)}/>Import into selected sprint</label><div className="resource-actions"><button className="secondary" disabled={busy||loading} onClick={()=>fileInput.current?.click()}><Upload size={15}/>Import CSV</button><button className="secondary" disabled={!sprintId||busy||loading} onClick={exportFile}><Download size={15}/>Export CSV</button></div></div><input hidden ref={fileInput} type="file" accept=".csv,text/csv" onChange={e=>{const file=e.target.files?.[0];if(file)importFile(file);e.target.value='';}}/></div>
     <p className="resource-hint">CSV imports append tasks and preserve repeated Item IDs. The same file can only be imported once per sprint. By default, the CSV title selects or creates the sprint.</p></>}
     {loading?<p role="status">Loading sprint tracker…</p>:!sprintId?<Panel title="Start tracking your team"><p>Create a sprint or import your Sprint Testing Tracker CSV to get started.</p></Panel>:<>
       {!taskTab&&<><div className="resource-stats">
-        <div className="resource-summary-stat"><Users size={18}/><span>Tasks / testers</span><div className="resource-round-metrics"><RoundMetric value={activeItems.length} label="Tasks"/><RoundMetric value={people.filter(p=>p.name!=='Unassigned').length} label="Testers" tone="testers"/></div><small>{totals.completed} completed or closed</small></div>
-        <div className="resource-summary-stat"><Clock size={18}/><span>Estimated / actual hours</span><div className="resource-round-metrics"><RoundMetric value={totals.estimated} label="Estimated"/><RoundMetric value={totals.actual} label="Actual" tone="testers"/></div><small>Hours · {fmt(totals.actual-totals.estimated)}h variance</small></div>
-        <div className="resource-summary-stat"><AlertCircle size={18}/><span>Unplanned effort</span><div className="resource-round-metrics"><RoundMetric value={totals.unplanned} label="Hours" tone="effort"/><RoundMetric value={totals.blocked} label="Blocked" tone="defects"/></div><small>Unplanned hours / blocked or impeded tasks</small></div>
-        <div className="resource-summary-stat"><CheckCircle2 size={18}/><span>Test cases / defects</span><div className="resource-round-metrics"><RoundMetric value={totals.tests} label="Test cases"/><RoundMetric value={totals.defects} label="Defects" tone="defects"/></div><small>Recorded for this sprint</small></div>
+        <SprintKpis/>
       </div>
       <TeamPivot/>
 </>}
@@ -231,7 +248,7 @@ function ResourceOverview({api,embeddedSprint,sharedSprint,onSharedSprint,action
         <p className="resource-hint">Completion % is entered independently, as in your sheet; values above 100% are preserved. Test case and defect counts are tracker entries.</p>
       </section>}
     </>}
-    {detailItem&&<ResourceTaskDetails key={detailItem.id} item={detailItem} sprint={selected?.name??'Sprint'} api={api} members={Array.from(new Set(items.map(row=>row.tester).filter(Boolean))).sort() as string[]} onClose={()=>setDetailId(null)} onChanged={()=>loadItems(sprintId)}/>}
+    {detailItem&&<ResourceTaskDetails key={detailItem.id} item={detailItem} sprint={selected?.name??'Sprint'} api={api} related={items.filter(row=>!row.archived)} onOpen={id=>setDetailId(id)} members={Array.from(new Set(items.map(row=>row.tester).filter(Boolean))).sort() as string[]} onClose={()=>setDetailId(null)} onChanged={()=>loadItems(sprintId)}/>}
     <dialog ref={dialog} className="resource-editor" aria-labelledby="resource-editor-title" onCancel={event=>{if(busy)event.preventDefault();else setEditor(null);}}>
       <form onSubmit={saveItem}><div className="resource-editor-heading"><h2 id="resource-editor-title">{editor?.id?'Edit task':'Add task'}</h2><button type="button" className="secondary" disabled={busy} onClick={()=>setEditor(null)}>Close</button></div>
         {error&&editor&&<p className="error" role="alert">{error}</p>}

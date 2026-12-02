@@ -18,6 +18,8 @@ const projectRoles = ['admin','lead','tester','viewer'];
 const statuses = ['Passed','Failed','Blocked','Skipped'];
 const savedPage = (): Page => {
   if(new URLSearchParams(window.location.search).get('view')==='sprint-tasks'||new URLSearchParams(window.location.search).get('task'))return 'SprintBoard';
+  // A shared test case link goes straight to the Test Cases page.
+  if(new URLSearchParams(window.location.search).get('testcase'))return 'Test Cases';
   const page = sessionStorage.getItem('qa-current-page');
   return pages.includes(page as Page) ? page as Page : 'Dashboard';
 };
@@ -98,7 +100,7 @@ export default function App() {
   const refresh=useCallback(async()=>{
     const [me,projectRows]=await Promise.all([api('/me'),api(`/projects${showArchived?'?include_archived=true':''}`)]);
     setUser(me);setProjects(projectRows);
-    if(!projectRows.some((p:Row)=>p.id===projectId))setProjectId(projectRows[0]?.id??0);
+    if(!projectRows.some((p:Row)=>p.id===projectId)){const linked=Number(new URLSearchParams(window.location.search).get('project'));setProjectId(projectRows.find((p:Row)=>p.id===linked)?.id??projectRows[0]?.id??0);}
     if((me.roles??[me.role]).includes('admin'))setUsers(await api('/users'));
   },[api,projectId,showArchived]);
   const refreshProject=useCallback(async()=>{

@@ -263,3 +263,15 @@ export async function pushItem(itemId, body, updatedAt) {
   })
   if (!res.ok) throw new Error(`Server answered ${res.status}`)
 }
+
+/** The tracker's own copy of a board sprint, so its tasks have a Tasks page too. */
+export async function createTrackerSprint(name) {
+  const res = await fetch('/api/resources/sprints', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name })
+  })
+  if (!res.ok) throw new Error(`Server answered ${res.status}`)
+  return res.json()
+}

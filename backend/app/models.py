@@ -161,6 +161,7 @@ class ResourceItem(Base):
     defects = Column(Integer)
     comment = Column(Text, nullable=False, default='')
     roadmap_id = Column(String(40), nullable=False, default='', server_default='')
+    parent_id = Column(Integer, ForeignKey('resource_items.id', ondelete='SET NULL'), index=True)
     archived = Column(Boolean, nullable=False, default=False)
     updated_at = Column(DateTime(timezone=True), default=now, onupdate=now)
 

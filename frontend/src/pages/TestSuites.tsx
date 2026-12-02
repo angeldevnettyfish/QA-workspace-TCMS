@@ -1,5 +1,5 @@
 import type React from 'react';
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, Paperclip, Pencil, Plus, Trash2, X} from 'lucide-react';
 
 type Row = Record<string, any>;
@@ -58,6 +58,25 @@ export default function TestSuites({projectId, canWrite, api, onChanged}: {proje
     load().catch(reason => live && setError(String(reason instanceof Error ? reason.message : reason)));
     return () => { live = false; };
   }, [load, projectId]);
+
+  const linkedCase = useRef(false);
+  const wantedCase = useRef(Number(new URLSearchParams(window.location.search).get('testcase')) || 0);
+  // The open test case is the browser address: copy it from the address bar to share the case.
+  useEffect(() => {
+    if (!draft?.id && wantedCase.current && !linkedCase.current) return;
+    const url = new URL(window.location.href);
+    if (draft?.id) { url.searchParams.set('testcase', String(draft.id)); url.searchParams.set('project', String(projectId)); }
+    else { url.searchParams.delete('testcase'); url.searchParams.delete('project'); }
+    if (url.href !== window.location.href) window.history.replaceState(null, '', url);
+  }, [draft?.id, projectId]);
+  useEffect(() => {
+    if (linkedCase.current || !cases.length) return;
+    const wanted = wantedCase.current;
+    if (!wanted) return;
+    linkedCase.current = true;
+    void openEditor(wanted);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cases]);
 
   const run = async (task: () => Promise<unknown>) => {
     setBusy(true);
@@ -209,7 +228,7 @@ export default function TestSuites({projectId, canWrite, api, onChanged}: {proje
       <aside className="suites-tree" aria-label="Test suites">
         <div className="suites-tree-head">
           <strong>Test suites</strong>
-          {canWrite && <button type="button" className="secondary" title={current ? `New suite inside ${current.name}` : 'New suite'} onClick={() => setSuiteName('')}><FolderPlus size={15}/></button>}
+          {canWrite && <button type="button" className="secondary" title={current ? `New suite inside ${current.name}` : 'New suite'} onClick={() => setSuiteName('')}><FolderPlus size={15}/>New suite</button>}
         </div>
         {suiteName !== null && <form className="suite-new" onSubmit={e => { e.preventDefault(); addSuite(); }}>
           <input autoFocus aria-label="New suite name" placeholder={current ? `New suite in ${current.name}` : 'New suite name'} value={suiteName} onChange={e => setSuiteName(e.target.value)} onKeyDown={e => e.key === 'Escape' && setSuiteName(null)}/>
@@ -261,7 +280,7 @@ export default function TestSuites({projectId, canWrite, api, onChanged}: {proje
               </td></tr>}
               {shown.map(c => <tr key={c.id} className={picked.includes(c.id) ? 'picked' : undefined}>
                 <td><input type="checkbox" aria-label={`Select TC-${c.id}`} checked={picked.includes(c.id)} onChange={e => setPicked(cur => e.target.checked ? [...cur, c.id] : cur.filter(x => x !== c.id))}/></td>
-                <td>{c.import_metadata?.source_id || `TC-${c.id}`}</td>
+                <td><button type="button" className="link" title="Open this test case" onClick={() => void openEditor(c.id)}>{c.import_metadata?.source_id || `TC-${c.id}`}</button></td>
                 <td><button type="button" className="link" onClick={() => void openEditor(c.id)}>{c.title}</button></td>
                 <td><span className={`suite-state s-${String(c.status).toLowerCase()}`}>{c.status}</span></td>
                 <td>{c.priority}</td>

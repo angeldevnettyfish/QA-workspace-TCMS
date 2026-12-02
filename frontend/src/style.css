@@ -1621,3 +1621,11 @@ button:disabled {
 .step-file-list li { display: flex; align-items: center; gap: 4px; font-size: 11px; margin-bottom: 3px; }
 .step-file-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; color: var(--accent, #34d399); }
 .step-file-list button { background: none; border: 0; min-height: 0; padding: 0 2px; color: var(--muted); }
+.suites-tree-head > button.secondary { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; width: auto; padding: 6px 10px; }
+.suites .share-link { padding: 0 4px; vertical-align: middle; opacity: .7; }
+.suites .share-link:hover { opacity: 1; }
+.task-relations select { width: 100%; margin-top: 6px; }
+.task-relations h3 span { color: var(--muted); font-weight: 400; }
+.task-relation-link { display: block; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-children { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.task-children li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }

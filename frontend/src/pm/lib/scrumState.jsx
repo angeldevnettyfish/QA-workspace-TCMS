@@ -2,6 +2,7 @@ import React from 'react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   BACKLOG,
+  isCurrentSprint,
   blankPerson,
   blankTask,
   newId,
@@ -11,7 +12,7 @@ import {
 } from './scrum'
 import { initScrum, persistScrum, fetchScrum, mirrorScrum, rememberPending, clearPending, normalizeBoard } from './scrumStore'
 import { mergeBoard, sameBoard } from './boardMerge'
-import { createItem, fetchTracker, pushItem, reconcileTracker, trackerSignature } from './trackerSync'
+import { createItem, createTrackerSprint, fetchTracker, pushItem, reconcileTracker, trackerSignature } from './trackerSync'
 
 const ScrumContext = createContext(null)
 const NO_FEATURES = []
@@ -135,12 +136,21 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
    * (see trackerSync.js). Does nothing when the tracker can't be read.
    */
   const syncing = useRef(false)
-  const syncTracker = useCallback(async () => {
+  const syncTracker = useCallback(async (ensureName) => {
     if (syncing.current) return
     syncing.current = true
     const snapshot = latest.current
     try {
-      const { trackerSprints, itemsBySprint } = await fetchTracker()
+      let { trackerSprints, itemsBySprint } = await fetchTracker()
+      // The sprint running now always has a tracker copy, so the Tasks page can show it.
+      const running = ensureName
+        ? snapshot.sprints.find((s) => String(s.name).trim().toLowerCase() === String(ensureName).trim().toLowerCase())
+        : snapshot.sprints.find((s) => isCurrentSprint(s))
+      const hasTasks = running && snapshot.people.some((p) => !p.deleted && p.tasks.some((task) => task.sprintId === running.id && !task.trackerId))
+      if (hasTasks && !trackerSprints.some((s) => String(s.name).trim().toLowerCase() === String(running.name).trim().toLowerCase())) {
+        await createTrackerSprint(running.name)
+        ;({ trackerSprints, itemsBySprint } = await fetchTracker())
+      }
       if (!sameBoard(snapshot, latest.current)) return
       const plan = reconcileTracker(snapshot.people, snapshot.sprints, trackerSprints, itemsBySprint)
       await Promise.all(plan.pushes.map((push) => pushItem(push.itemId, push.body, push.updatedAt)))
@@ -354,6 +364,18 @@ export function ScrumProvider({ page, session = null, statsSlot, children }) {
     setDay,
     store: { ...store, pending: !sameBoard(savedBoard.current.board, { people, sprints }) }
   }
+
+  // The Tasks button asks for the sprint it is about to open to exist in the tracker, and waits for that.
+  useEffect(() => {
+    const onAsk = (event) => {
+      event.detail.promise = (async () => {
+        while (syncing.current) await new Promise((r) => setTimeout(r, 100))
+        await syncTracker(event.detail.name)
+      })()
+    }
+    window.addEventListener('qa-sync-tracker', onAsk)
+    return () => window.removeEventListener('qa-sync-tracker', onAsk)
+  }, [syncTracker])
 
   return <ScrumContext.Provider value={value}>{children}</ScrumContext.Provider>
 }
