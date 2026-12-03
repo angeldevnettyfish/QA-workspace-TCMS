@@ -3,6 +3,7 @@ import AutomationRunner from './pages/AutomationRunner';
 import TestCases from './pages/TestCases';
 import Dashboard from './pages/Dashboard';
 import {Panel, Table, SelectField, Field} from './components/ui';
+import ThemeToggle from './components/ThemeToggle';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Activity, Calendar, CheckSquare, Folder, GitBranch, LayoutDashboard, LogOut, Play, Users, type LucideIcon} from 'lucide-react';
 
@@ -152,8 +153,8 @@ export default function App() {
   const memberOptions=projectMembers.map((m:Row)=>({value:m.user_id,label:`${m.name} (${m.role})`}));
   const cycleOptions=cycles.map(c=>({value:c.id,label:`${c.name} · ${c.environment}`}));
 
-  if(checkingSession)return <main className="login"><div className="panel">Loading session…</div></main>;
-  if(!authenticated)return <main className="login"><form onSubmit={handleLogin} className="panel">
+  if(checkingSession)return <main className="login"><ThemeToggle/><div className="panel">Loading session…</div></main>;
+  if(!authenticated)return <main className="login"><ThemeToggle/><form onSubmit={handleLogin} className="panel">
     <div className="brand-mark"><Activity size={19}/></div><h1>Docpanel QA</h1>
     <p>{registering?'Create your workspace account':'Sign in to your test workspace'}</p>
     {registering&&field('name','Name','text',true)}
@@ -171,7 +172,7 @@ export default function App() {
       <nav className="nav-list" aria-label="Main navigation">{pages.filter(p=>p!=='SprintBoard'||isAdmin||isGlobalLead).map(p=>{const Icon=pageIcons[p];return <button key={p} className={`nav ${page===p?'active':''}`} onClick={()=>{if(new URLSearchParams(window.location.search).get('view')==='sprint-tasks')window.history.replaceState(null,'',window.location.pathname);setPage(p);setForm({});}}><Icon size={17}/><span>{p}</span></button>;})}</nav>
       <div className="sidebar-footer"><div className="user-avatar">{String(user?.name??'U').split(/\s+/).map((part:string)=>part[0]).join('').slice(0,2).toUpperCase()}</div><div className="user-meta"><strong>{user?.name}</strong><small>{currentRole}</small></div><button className="nav sign-out" aria-label="Sign out" title="Sign out" onClick={()=>void handleLogout()}><LogOut size={17}/></button></div>
     </aside>
-    <div className="main-shell"><main className={`content ${page==='Test Cases'?'test-cases-page':''} ${page==='SprintBoard'&&new URLSearchParams(window.location.search).get('view')==='sprint-tasks'?'resource-task-page':''}`}><header className="page-header"><div className="page-heading"><h1>{page}</h1></div><div className="page-header-actions">{page==='Automation'&&<div className="automation-header-actions" ref={setAutomationHeaderActions}/>}{page!=='SprintBoard'&&<div className="project-switcher" ref={projectMenuRef}><button type="button" className="header-project" aria-haspopup="listbox" aria-expanded={projectMenuOpen} onClick={()=>setProjectMenuOpen(open=>!open)}><Folder size={16}/><span>{projects.find(p=>p.id===projectId)?.name??'No project selected'}</span></button>{projectMenuOpen&&<div className="project-menu" role="listbox" aria-label="Projects">{projects.map(p=><button type="button" role="option" aria-selected={projectId===p.id} key={p.id} className={`project-menu-option ${projectId===p.id?'active':''}`} title={p.name} onClick={()=>{setProjectId(p.id);setProjectMenuOpen(false);}}>{p.name}</button>)}{!projects.length&&<p className="no-projects">No projects available</p>}</div>}</div>}</div></header>
+    <div className="main-shell"><main className={`content ${page==='Test Cases'?'test-cases-page':''} ${page==='SprintBoard'&&new URLSearchParams(window.location.search).get('view')==='sprint-tasks'?'resource-task-page':''}`}><header className="page-header"><div className="page-heading"><h1>{page}</h1></div><div className="page-header-actions"><ThemeToggle inline/>{page==='Automation'&&<div className="automation-header-actions" ref={setAutomationHeaderActions}/>}{page!=='SprintBoard'&&<div className="project-switcher" ref={projectMenuRef}><button type="button" className="header-project" aria-haspopup="listbox" aria-expanded={projectMenuOpen} onClick={()=>setProjectMenuOpen(open=>!open)}><Folder size={16}/><span>{projects.find(p=>p.id===projectId)?.name??'No project selected'}</span></button>{projectMenuOpen&&<div className="project-menu" role="listbox" aria-label="Projects">{projects.map(p=><button type="button" role="option" aria-selected={projectId===p.id} key={p.id} className={`project-menu-option ${projectId===p.id?'active':''}`} title={p.name} onClick={()=>{setProjectId(p.id);setProjectMenuOpen(false);}}>{p.name}</button>)}{!projects.length&&<p className="no-projects">No projects available</p>}</div>}</div>}</div></header>
       {error&&<div className="error" role="alert" onClick={()=>setError('')}>{error} ×</div>}
       {!projectId&&page!=='Dashboard'&&page!=='Test Cases'&&page!=='Projects'&&page!=='Admin'&&page!=='SprintBoard'&&<Panel title="No project selected">Create a project or ask an administrator to grant you access.</Panel>}
 

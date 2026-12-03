@@ -1629,3 +1629,113 @@ button:disabled {
 .task-relation-link { display: block; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-children { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .task-children li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+
+
+/* ===== Modern theme layer: colour, depth and type only; no spacing is changed ===== */
+:root {
+  color: #eaf0ff;
+  background: #0b0e17;
+  --bg: #0b0e17;
+  --sidebar: rgba(14, 18, 31, .82);
+  --surface: rgba(24, 30, 48, .78);
+  --surface-raised: rgba(32, 40, 64, .9);
+  --surface-soft: rgba(17, 22, 37, .85);
+  --border: rgba(120, 140, 200, .22);
+  --border-soft: rgba(120, 140, 200, .14);
+  --text: #eaf0ff;
+  --muted: #9aa7c7;
+  --accent: #5eead4;
+  --accent-strong: #14b8a6;
+  --accent-soft: rgba(45, 212, 191, .14);
+  --accent-2: #8b7cf6;
+  --grad: linear-gradient(135deg, #14b8a6 0%, #6366f1 100%);
+  --danger: #fb7185;
+  --glow: 0 0 0 1px rgba(99, 102, 241, .35), 0 6px 22px -6px rgba(99, 102, 241, .45);
+}
+body {
+  background:
+    radial-gradient(900px 500px at 8% -10%, rgba(99, 102, 241, .20), transparent 60%),
+    radial-gradient(800px 480px at 100% 0%, rgba(20, 184, 166, .16), transparent 55%),
+    var(--bg);
+  background-attachment: fixed;
+}
+.sidebar { background: var(--sidebar); backdrop-filter: blur(14px); border-right: 1px solid var(--border-soft); }
+.brand-mark { background: var(--accent-strong); color: #fff; }
+.nav { border-radius: 10px; transition: background .15s, color .15s, box-shadow .15s; }
+.nav:hover { background: rgba(120, 140, 220, .12); }
+.nav.active { background: rgba(94, 234, 212, .12); box-shadow: inset 2px 0 0 var(--accent); color: #fff; }
+.nav.active svg { color: var(--accent); }
+.panel, .suites-layout, .resource-summary-stat, .resource-tracker, .task-details, .suite-modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px -14px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .04);
+  backdrop-filter: blur(10px);
+}
+.page-header h1, .page-header h2, h1, h2, h3 { letter-spacing: -.015em; }
+button { transition: transform .12s, box-shadow .15s, background .15s, border-color .15s, filter .15s; }
+button:not(.secondary):not(.danger):not(.link):not(.nav):hover { filter: brightness(1.08); }
+button.secondary { background: rgba(120, 140, 220, .10); border-color: var(--border); }
+button.secondary:hover { background: rgba(120, 140, 220, .20); border-color: rgba(139, 124, 246, .55); }
+button:active { transform: translateY(0); }
+input, select, textarea { background: rgba(10, 14, 26, .7); border-color: var(--border); border-radius: 10px; }
+input:hover, select:hover, textarea:hover { border-color: rgba(139, 124, 246, .5); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(99, 102, 241, .35); border-color: #818cf8; }
+th { background: rgba(99, 102, 241, .10); color: #b9c6ff; letter-spacing: .06em; }
+tbody tr { transition: background .12s; }
+tbody tr:hover td { background: rgba(99, 102, 241, .08); }
+.resource-tab { border-radius: 999px; transition: background .15s, color .15s; }
+.resource-tab.active { background: var(--accent-strong); color: #fff; }
+.resource-tabs { background: rgba(14, 18, 31, .7); border-color: var(--border); backdrop-filter: blur(10px); }
+.resource-round-metrics > * { box-shadow: 0 0 0 1px rgba(255, 255, 255, .04), 0 6px 18px -10px rgba(99, 102, 241, .6); }
+.suite-state, .resource-status, .resource-priority { border-radius: 999px; }
+.suites-tree .active, .suites-tree [aria-current="true"] { background: rgba(94, 234, 212, .12); }
+a { color: #8be9dc; }
+::selection { background: rgba(99, 102, 241, .45); }
+* { scrollbar-width: thin; scrollbar-color: rgba(139, 124, 246, .45) transparent; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: rgba(139, 124, 246, .4); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(139, 124, 246, .65); }
+.login { background: transparent; }
+
+/* ===== Compact density: minimal space between elements ===== */
+.sidebar { width: 212px; flex-basis: 212px; padding: 12px 8px 10px; }
+.nav { min-height: 32px; padding: 5px 9px; gap: 8px; }
+.nav-list { gap: 2px; }
+.brand { margin-bottom: 8px; }
+.content { padding: 0 12px 14px; }
+.page-header { min-height: 48px; gap: 10px; margin: 0 -12px 8px; padding: 6px 12px; }
+.page-header h1, .page-header h2 { font-size: 20px; margin: 0; }
+.panel { margin-top: 8px; padding: 10px 12px; }
+.panel > h2, .panel > h3 { margin: 0 0 6px; }
+th, td { padding: 6px 9px; }
+.grid { gap: 8px; }
+input, select, textarea { padding-top: 6px; padding-bottom: 6px; }
+button { padding-top: 6px; padding-bottom: 6px; }
+label { gap: 3px; }
+.resource-sprint-bar { margin-top: 8px; padding: 8px 12px; }
+.resource-stats { gap: 8px; margin-top: 8px; }
+.resource-stats > div { padding: 10px 12px; gap: 6px; }
+.resource-tracker table td { padding-top: 5px; padding-bottom: 5px; }
+.task-details-main { padding: 14px 16px; }
+.task-details-sidebar { padding: 14px; }
+.task-details-header { padding: 12px 16px; }
+.task-details h3 { margin-bottom: 8px; }
+.task-details-actions { margin-bottom: 12px; gap: 8px; }
+.suite-modal-body { gap: 8px; }
+
+/* ===== Light mode =====
+   The whole palette is flipped (and hues turned back) so every screen, including the
+   hand-coloured ones, follows; pictures are flipped back so they keep their real colours. */
+.theme-toggle { position: fixed; right: 10px; bottom: 10px; z-index: 2147483000; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; }
+html[data-theme="light"] { filter: invert(.93) hue-rotate(180deg); color-scheme: light; background: #0b0e17; }
+html[data-theme="light"] img, html[data-theme="light"] video, html[data-theme="light"] iframe { filter: invert(1) hue-rotate(180deg); }
+html[data-theme="light"] body { background-attachment: fixed; }
+
+/* Theme switch lives in the top-right corner; the page header leaves room for it */
+.theme-toggle { top: 8px; bottom: auto; right: 10px; }
+.page-header { padding-right: 52px; }
+
+/* Theme switch sits inside the page header's own button row (fixed only on the login screen) */
+.theme-toggle.inline { position: static; order: 99; flex: none; }
+.page-header { padding-right: 12px; }

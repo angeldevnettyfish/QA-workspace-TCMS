@@ -3619,3 +3619,20 @@
 .pm-root.sprint-menu-layer { position: fixed; inset: 0; z-index: 2000; pointer-events: none; }
 .pm-root.sprint-menu-layer .sprint-menu-backdrop { pointer-events: auto; }
 .pm-root .sprint-menu-floating { position: fixed; pointer-events: auto; overscroll-behavior: contain; }
+
+
+/* ===== Modern theme layer for the Scrum / Planning / Spent Time pages (colour only) ===== */
+.pm-root {
+  --panel: rgba(24, 30, 48, .78); --ink: #eaf0ff; --muted: #9aa7c7; --line: rgba(120, 140, 200, .22);
+  --accent: #5eead4; --accent-deep: #14b8a6; --accent-soft: rgba(45, 212, 191, .14);
+  --ring: 0 0 0 3px rgba(99, 102, 241, .35);
+}
+.pm-root button.primary:hover { filter: brightness(1.1); }
+.pm-root th { background: rgba(99, 102, 241, .10); }
+.pm-root tbody tr:hover td { background: rgba(99, 102, 241, .08); }
+.pm-root input, .pm-root select, .pm-root textarea { border-radius: 10px; }
+
+/* ===== Compact density ===== */
+.pm-root .app { padding: 8px 10px 20px; }
+.pm-root th, .pm-root td { padding-top: 5px; padding-bottom: 5px; }
+.pm-root .app-head { margin-bottom: 8px; gap: 8px; }
