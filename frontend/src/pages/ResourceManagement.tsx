@@ -278,9 +278,7 @@ export default function ResourceManagement({api}:{api:Api}) {
   // One sprint choice for the Overview, Planning and RCA tabs.
   const [sharedSprint,setSharedSprint]=useState('');
   const [tab,setTab]=useState<ResourceTab>(resourceTabs.some(([id])=>id===initial)?initial as ResourceTab:'overview');
-  const [planningKey,setPlanningKey]=useState(0);
   const choose=(next:ResourceTab)=>{
-    if(next==='planning')setPlanningKey(k=>k+1);
     setTab(next);
     const url=new URL(window.location.href);
     if(next==='overview')url.searchParams.delete('tab');else url.searchParams.set('tab',next);
@@ -299,7 +297,7 @@ export default function ResourceManagement({api}:{api:Api}) {
       <div hidden={tab!=='overview'}><ResourceOverview api={api} sharedSprint={sharedSprint} onSharedSprint={setSharedSprint} actionsSlot={tab==='overview'?actionsSlot:null} barSlot={tab==='planning'?barSlot:null}/> </div>
       <div hidden={tab!=='roadmap'}><ResourceRoadmap api={api} statsSlot={tab==='roadmap'?statsSlot:null}/></div>
       <div className="pm-root" hidden={tab!=='scrum'}><Scrum/></div>
-      <div className="pm-root" hidden={tab!=='planning'}><Planning toolsRef={setBarSlot} sharedSprint={sharedSprint} onSharedSprint={setSharedSprint} trackerView={(name:string)=><ResourceOverview key={planningKey} api={api} embeddedSprint={name}/>}/></div>
+      <div className="pm-root" hidden={tab!=='planning'}><Planning toolsRef={setBarSlot} sharedSprint={sharedSprint} onSharedSprint={setSharedSprint}/></div>
       <div className="pm-root" hidden={tab!=='spent-time'}><SpentTime sharedSprint={sharedSprint} onSharedSprint={setSharedSprint}/></div>
       <div hidden={tab!=='rca'}><ResourceRca api={api} sharedSprint={sharedSprint} onSharedSprint={setSharedSprint}/></div>
     </ScrumProvider>

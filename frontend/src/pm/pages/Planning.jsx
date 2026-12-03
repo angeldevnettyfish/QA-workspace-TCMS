@@ -161,7 +161,7 @@ function PeoplePicker({ people, chosen, onToggle, onSelectAll, placeholder = 'Ev
  * foot. It is the same board as the Scrum tab — the state is shared — so an
  * estimate typed here shows up there and is saved the same way.
  */
-export default function Planning({ trackerView, toolsRef, sharedSprint = '', onSharedSprint }) {
+export default function Planning({ trackerView = undefined, toolsRef, sharedSprint = '', onSharedSprint }) {
   const { people, setPeople, sprints, view, setView, features, addTasks, store } = useScrum()
   const [adding, setAdding] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)

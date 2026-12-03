@@ -178,7 +178,9 @@ export function reconcileTracker(people, sprints, trackerSprints, itemsBySprint)
       body.priority = 'Medium'
       body.activity = body.activity || ''
       body.impediment = body.impediment || 'No'
-      body.comment = body.comment || ''
+      // what the tester wrote in the board task's notes travels with it
+      const writtenNotes = String(task.notes || '').split(/\r?\n/).filter((line) => !/^\s*Impediment:/.test(line)).join('\n').trim()
+      body.comment = writtenNotes || body.comment || ''
       creates.push({ sprintId: trackerSprint.id, taskId: task.id, itemId, fields, body })
     }
   }
